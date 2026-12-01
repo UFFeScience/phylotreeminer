@@ -1,13 +1,18 @@
 import React, { useEffect, useState, useMemo, useCallback } from "react";
-import { Card, Row, Col, Tag, List, Spin, Space, Button } from "antd";
+import { Card, Row, Col, Tag, List, Spin, Space, Button, Alert } from "antd";
 import {
   getCoordinatesForCountryWithFallback,
   isValidCoordinates,
 } from "./useGeocoding";
 import { ExportOutlined } from "@ant-design/icons";
-import { MapContainer, TileLayer, Circle, Popup, Tooltip } from "react-leaflet";
+import { MapContainer, TileLayer, Circle, Popup, Tooltip, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import {
+  computeFieldCoverage,
+  LOW_COVERAGE_THRESHOLD_PCT,
+} from "../../../utils/metadataCoverage";
+import { calcularRaio, corDosPaises, legendaDeRaio, limitesDosPaises } from "./geoBounds";
 
 const COUNTRY_COORDINATES_CACHE = new Map();
 
@@ -23,38 +28,34 @@ const createLeafletIcon = () => {
   });
 };
 
-const COUNTRY_COLORS = [
-  "#ff6b6b",
-  "#4ecdc4",
-  "#45b7d1",
-  "#f9ca24",
-  "#6c5ce7",
-  "#a29bfe",
-  "#fd79a8",
-  "#e17055",
-  "#00b894",
-  "#00cec9",
-  "#0984e3",
-  "#d63031",
-  "#fdcb6e",
-  "#636e72",
-  "#b2bec3",
-];
-
-const getCountryColor = (countryName) => {
-  let hash = 0;
-  for (let i = 0; i < countryName.length; i++) {
-    hash = countryName.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return COUNTRY_COLORS[Math.abs(hash) % COUNTRY_COLORS.length];
+/**
+ * Enquadra o mapa nos países desenhados (S-01): sem isto o mapa abria com
+ * centro e zoom fixos e países como Canadá, Camboja e Micronésia ficavam fora
+ * da vista. Vive dentro do `MapContainer` para usar a instância do Leaflet.
+ */
+const AjustarVista = ({ limites }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (limites) map.fitBounds(limites, { padding: [24, 24], maxZoom: 6, animate: false });
+  }, [map, limites]);
+  return null;
 };
 
-const calculateRadius = (count, maxCount) => {
-  const minRadius = 10000; // 10km
-  const maxRadius = 400000; // 300km
-  const scale = Math.sqrt(count / maxCount);
-  return minRadius + (maxRadius - minRadius) * scale;
-};
+/** Legenda do tamanho dos círculos, com as referências que há nos dados. */
+const LegendaDeRaio = ({ itens }) =>
+  itens.length === 0 ? null : (
+    <div aria-label="Circle size legend" style={{ fontSize: 13, color: "#595959", marginTop: 8 }}>
+      <strong style={{ color: "#262626" }}>Circle size</strong> grows with the number of sequences
+      in the country:{" "}
+      {itens.map(({ count, raioKm }, i) => (
+        <span key={count}>
+          {i > 0 && " · "}
+          {count} {count === 1 ? "sequence" : "sequences"} = {raioKm} km radius
+        </span>
+      ))}
+      . Radii follow the map scale, so the circles grow when you zoom in.
+    </div>
+  );
 
 const getCachedCoordinates = async (country) => {
   if (COUNTRY_COORDINATES_CACHE.has(country)) {
@@ -205,6 +206,11 @@ const GeographicDistribution = ({ sequences }) => {
   const { geoData, loading, reloadCountryData } =
     useGeoDataProcessing(sequences);
 
+  const geoCoverage = useMemo(
+    () => computeFieldCoverage(sequences, "country"),
+    [sequences],
+  );
+
   useEffect(() => {
     setIsClient(true);
     createLeafletIcon();
@@ -217,18 +223,23 @@ const GeographicDistribution = ({ sequences }) => {
         count: data.count,
         coordinates: data.coordinates,
         sequences: data.sequences,
-        color: getCountryColor(country),
       }))
       .filter((item) => isValidCoordinates(item.coordinates));
 
     const maxCount =
       data.length > 0 ? Math.max(...data.map((item) => item.count)) : 0;
+    // Uma cor por país, sem repetir (antes um hash módulo 15 repetia).
+    const cores = corDosPaises(data.map((item) => item.country));
 
     return data.map((item) => ({
       ...item,
-      radius: calculateRadius(item.count, maxCount),
+      color: cores.get(item.country),
+      radius: calcularRaio(item.count, maxCount),
     }));
   }, [geoData]);
+
+  const limites = useMemo(() => limitesDosPaises(countryData), [countryData]);
+  const legendaDoRaio = useMemo(() => legendaDeRaio(countryData), [countryData]);
 
   if (!isClient) {
     return (
@@ -269,12 +280,16 @@ const GeographicDistribution = ({ sequences }) => {
     <Card
       title="Geographical Distribution of Sequences"
       style={{ marginBottom: 24 }}
-      // extra={
-      //   <div style={{ fontSize: '12px', color: '#666' }}>
-      //     Cache: {COUNTRY_COORDINATES_CACHE.size} países
-      //   </div>
-      // }
     >
+      {geoCoverage.pct < LOW_COVERAGE_THRESHOLD_PCT && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`Only ${geoCoverage.pct}% of sequences (${geoCoverage.known}/${geoCoverage.total}) have a geolocation in the source GenBank record`}
+          description="This is a gap in the original NCBI submission, not a pipeline defect: older or historical isolates are frequently deposited without a structured geo_loc_name field. Use the NCBI and PubMed links in the Sequences Dataset table above to confirm this directly on the original record."
+        />
+      )}
       <Row gutter={[16, 16]}>
         <Col xs={24} md={16}>
           <div
@@ -297,6 +312,7 @@ const GeographicDistribution = ({ sequences }) => {
               wheelPxPerZoomLevel={100}
               style={{ height: "100%", width: "100%" }}
             >
+              <AjustarVista limites={limites} />
               <TileLayer
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -360,7 +376,7 @@ const GeographicDistribution = ({ sequences }) => {
                             cursor: "pointer",
                             backgroundColor: "#f0f0f0",
                           }}
-                          title="Recarregar coordenadas"
+                          title="Reload coordinates"
                         >
                           ↻
                         </button>
@@ -414,14 +430,18 @@ const GeographicDistribution = ({ sequences }) => {
               ))}
             </MapContainer>
           </div>
+          <LegendaDeRaio itens={legendaDoRaio} />
         </Col>
 
         <Col xs={24} md={8}>
           <Card title="Summary by Country" size="small">
             {countryData.length > 0 ? (
+              <>
               <List
-                style={{ height: "400px", overflow: "auto" }}
-                dataSource={countryData.sort((a, b) => b.count - a.count)}
+                // Rolagem dentro do cartão: altura que deixa o cartão acabar na
+                // base do mapa (500 px) e uma dica de que há mais itens abaixo.
+                style={{ maxHeight: "400px", overflowY: "auto", paddingRight: 8 }}
+                dataSource={[...countryData].sort((a, b) => b.count - a.count)}
                 renderItem={(item) => (
                   <List.Item>
                     <List.Item.Meta
@@ -461,6 +481,10 @@ const GeographicDistribution = ({ sequences }) => {
                   </List.Item>
                 )}
               />
+              <div style={{ fontSize: 12, color: "#8c8c8c", paddingTop: 8 }}>
+                {countryData.length} countries; scroll the list for the rest.
+              </div>
+              </>
             ) : (
               <div
                 style={{ textAlign: "center", padding: "20px", color: "#999" }}

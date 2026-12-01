@@ -11,6 +11,7 @@ import {
   Typography,
   Breadcrumb,
   Alert,
+  ConfigProvider,
   Space,
   Modal,
   Spin,
@@ -18,6 +19,7 @@ import {
   Empty,
   Button,
   Tag,
+  Checkbox,
   message,
 } from "antd";
 import CompareIcon from "@mui/icons-material/Compare";
@@ -30,16 +32,24 @@ import {
 import MSAViewer from "../../components/analysis/MSAViewer";
 import PhylogeneticTreeViewer from "../../components/analysis/PhylogeneticTreeViewer";
 import TableView from "../../components/common/TableView";
+import LogViewer from "../../components/common/LogViewer";
 import TreeComparisonViewer from "../analysis/TreeComparisonViewer";
-import TreePatternAnalysis from "../analysis/TreePatternAnalysis";
 import CQLExecutor from "../CQLExecutor";
-import PhylogeneticInsights from "../analysis/Tree/PhylogeneticInsights";
+import DeepAnalysis from "../analysis/DeepAnalysis";
 import MetadataViewer from "./utils/MetadataViewer";
 import PaginatedJsonViewer from "./utils/PaginatedJsonViewer";
+import { descreverPrevia } from "./utils/previaTruncada";
+import { temaDeContraste } from "../../themes";
+import { httpGet, httpPost } from "../../services/http";
 
 const { Option } = Select;
 
-const ProjectExplorer = ({ initialProjectName = null }) => {
+/**
+ * `comando` (P1-1, P-03): pedido vindo dos cartões de ação do detalhe do
+ * projeto. `{ tipo: "trees" | "deep" | "compare", n }`; `n` cresce a cada
+ * clique, para repetir o mesmo pedido.
+ */
+const ProjectExplorer = ({ initialProjectName = null, comando = null }) => {
   const [projects, setProjects] = useState([]);
   const [selectedProject, setSelectedProject] = useState(initialProjectName);
   const [currentPath, setCurrentPath] = useState(initialProjectName || "");
@@ -53,6 +63,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
   const [modalContent, setModalContent] = useState(null);
   const [modalContentType, setModalContentType] = useState(null);
   const [isModalLoading, setIsModalLoading] = useState(false);
+  const [modalTruncationInfo, setModalTruncationInfo] = useState(null);
 
   const [loadingItemPath, setLoadingItemPath] = useState(null);
   const [loadingItems, setLoadingItems] = useState(new Set());
@@ -60,15 +71,12 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
   const [selectedItems, setSelectedItems] = useState([]);
   const [comparisonMode, setComparisonMode] = useState(false);
 
-  const [metadata, setMetadata] = useState(null);
   const [dadosOWID, setDadosOWID] = useState(null);
   const [isComparisonAllowed, setIsComparisonAllowed] = useState(false);
   const [isComparisonLoading, setIsComparisonLoading] = useState(false);
-  const [showAnalysis, setShowAnalysis] = useState(false);
 
   const [showInfoAlert, setShowInfoAlert] = useState(true);
 
-  const API_BASE_URL = "http://localhost:8000";
   const directoryContentRef = useRef([]);
 
   useEffect(() => {
@@ -77,9 +85,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
 
       setIsLoading(true);
       try {
-        const response = await fetch(`${API_BASE_URL}/projects`);
-        if (!response.ok) throw new Error("Falha ao buscar projetos.");
-        const data = await response.json();
+        const data = await httpGet("/projects");
         setProjects(data);
       } catch (err) {
         setError(err.message);
@@ -88,14 +94,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
       }
     };
     fetchProjects();
-    fetchMetadata(initialProjectName);
   }, [initialProjectName]);
-
-  // useEffect(() => {
-  //   if (metadata && Object.keys(metadata).length > 0) {
-  //     fetchOWIDMetadata(metadata);
-  //   }
-  // }, [metadata]);
 
   const fetchDirectoryContent = useCallback(async (path) => {
     if (directoryContentRef.current.path === path) return;
@@ -103,12 +102,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
     setIsLoading(true);
     setError(null);
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/browse?path=${encodeURIComponent(path)}`,
-      );
-      if (!response.ok) throw new Error("Failed to fetch content.");
-
-      const data = await response.json();
+      const data = await httpGet(`/browse?path=${encodeURIComponent(path)}`);
       directoryContentRef.current = { path, data };
       setDirectoryContent(data);
     } catch (err) {
@@ -117,27 +111,6 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
-
-  const fetchMetadata = useCallback(async (projectName) => {
-    if (!projectName) return;
-
-    setIsLoading(true);
-    setError(null);
-    // try {
-    //   const response = await fetch(
-    //     `${API_BASE_URL}/api/tree/metadata/${projectName}`,
-    //   );
-    //   if (!response.ok) throw new Error("Failed to fetch metadata.");
-
-    //   const data = await response.json();
-    //   setMetadata(data);
-    // } catch (err) {
-    //   setError(err.message);
-    //   setMetadata({});
-    // } finally {
-    //   setIsLoading(false);
-    // }
   }, []);
 
   const fetchOWIDMetadata = useCallback(async (metadata) => {
@@ -157,17 +130,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
         }
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/owid/metadata/`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) throw new Error("Failed to fetch metadata.");
-
-      const data = await response.json();
+      const data = await httpPost("/api/owid/metadata/", payload);
       setDadosOWID(data);
     } catch (err) {
       setError(err.message);
@@ -189,6 +152,22 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
     }
   }, [currentPath, selectedProject, fetchDirectoryContent]);
 
+  // Cartões de ação do detalhe do projeto: levam direto à pasta de árvores,
+  // ao Deep Analysis ou ao modo de comparação, sem o usuário saber o caminho.
+  useEffect(() => {
+    if (!comando || !selectedProject) return;
+    if (comando.tipo === "deep") {
+      abrirDeepAnalysis();
+      return;
+    }
+    if (comando.tipo === "trees" || comando.tipo === "compare") {
+      setCurrentPath(`${selectedProject}/out/Trees`);
+      setComparisonMode(comando.tipo === "compare");
+      setSelectedItems([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comando]);
+
   const handleProjectSelect = (projectName) => {
     setSelectedProject(projectName);
     setCurrentPath(projectName || "");
@@ -199,8 +178,6 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
   };
 
   const handleCloseModal = () => {
-    setShowAnalysis(false);
-
     setIsModalVisible(false);
     setModalItem(null);
 
@@ -273,13 +250,16 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
     setIsModalLoading(true);
     setModalContent(null);
     setModalContentType(null);
+    setModalTruncationInfo(null);
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/file?path=${encodeURIComponent(item.path)}`,
+      // `raw: true`: o corpo pode ser imagem (blob) ou texto que precisa ser
+      // inspecionado cru quando o JSON vem truncado — `httpGet` já lança
+      // `ApiError` com o `detail` do backend se a resposta não for `ok`.
+      const response = await httpGet(
+        `/file?path=${encodeURIComponent(item.path)}`,
+        { raw: true },
       );
-      if (!response.ok)
-        throw new Error(`Erro ${response.status}: ${response.statusText}`);
 
       if (response.headers.get("content-type")?.startsWith("image/")) {
         const blob = await response.blob();
@@ -291,6 +271,13 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
         try {
           const data = JSON.parse(textContent);
 
+          if (data && data.truncated) {
+            setModalTruncationInfo({
+              totalBytes: data.total_bytes,
+              previewBytes: data.preview_bytes,
+            });
+          }
+
           if (data && data.content !== undefined) {
             setModalContent(data.content);
             setModalContentType(data.type || "json");
@@ -299,17 +286,17 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
             setModalContentType("json");
           }
         } catch (parseError) {
-          console.error("--- ERRO CRÍTICO DE REDE/BACK-END ---");
-          console.error("O arquivo não foi totalmente entregue pelo servidor.");
+          console.error("--- CRITICAL NETWORK/BACKEND ERROR ---");
+          console.error("The file was not fully delivered by the server.");
           console.error(
-            `Tamanho do payload recebido: ${textContent.length} caracteres.`,
+            `Received payload size: ${textContent.length} characters.`,
           );
           console.error(
-            "Últimos 100 caracteres do arquivo (veja onde cortou):",
+            "Last 100 characters of the file (see where it was cut):",
             textContent.slice(-100),
           );
           throw new Error(
-            "JSON incompleto. O servidor interrompeu o envio do arquivo.",
+            "Incomplete JSON. The server stopped sending the file.",
           );
         }
       }
@@ -320,14 +307,16 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
         duration: 2,
       });
     } catch (error) {
-      console.error("Falha ao carregar conteúdo do arquivo:", error);
+      console.error("Failed to load the file content:", error);
       setModalContent(null);
       setModalContentType("error");
 
       message.error({
-        content: `Failed to load ${item.name}`,
+        content: error.message
+          ? `Failed to load ${item.name}: ${error.message}`
+          : `Failed to load ${item.name}`,
         key: item.path,
-        duration: 3,
+        duration: 5,
       });
     } finally {
       setIsModalLoading(false);
@@ -345,8 +334,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
     setSelectedItems([]);
   };
 
-  const togglePatternAnalysis = () => {
-    setShowAnalysis(!showAnalysis);
+  const abrirDeepAnalysis = () => {
     setIsModalVisible(true);
     setModalContentType("patternAnalysis");
     setIsModalLoading(false);
@@ -362,26 +350,9 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
     setModalContentType("comparison");
 
     try {
-      const [tree1Response, tree2Response] = await Promise.all([
-        fetch(
-          `${API_BASE_URL}/file?path=${encodeURIComponent(
-            selectedItems[0].path,
-          )}`,
-        ),
-        fetch(
-          `${API_BASE_URL}/file?path=${encodeURIComponent(
-            selectedItems[1].path,
-          )}`,
-        ),
-      ]);
-
-      if (!tree1Response.ok || !tree2Response.ok) {
-        throw new Error("Failed to load trees for comparison");
-      }
-
       const [tree1Data, tree2Data] = await Promise.all([
-        tree1Response.json(),
-        tree2Response.json(),
+        httpGet(`/file?path=${encodeURIComponent(selectedItems[0].path)}`),
+        httpGet(`/file?path=${encodeURIComponent(selectedItems[1].path)}`),
       ]);
 
       const initialContent = {
@@ -394,29 +365,17 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
 
       setModalContent(initialContent);
 
-      const compareResponse = await fetch(`${API_BASE_URL}/api/tree/compare`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          tree1: tree1Data.content,
-          tree2: tree2Data.content,
-        }),
+      const comparisonResult = await httpPost("/api/tree/compare", {
+        tree1: tree1Data.content,
+        tree2: tree2Data.content,
       });
-
-      if (!compareResponse.ok) {
-        throw new Error("Failed to compare trees");
-      }
-
-      const comparisonResult = await compareResponse.json();
 
       setModalContent((prev) => ({
         ...prev,
         comparisonData: comparisonResult,
       }));
     } catch (error) {
-      console.error("Falha ao comparar árvores:", error);
+      console.error("Failed to compare trees:", error);
       setModalContent(null);
       setModalContentType("error");
     } finally {
@@ -493,26 +452,25 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
               tree1Name={modalContent?.tree1Name}
               tree2Name={modalContent?.tree2Name}
               comparisonData={modalContent?.comparisonData}
-              metadata={metadata}
+              projectName={selectedProject}
               isLoading={isComparisonLoading}
             />
           </div>
         );
       case "patternAnalysis":
         return (
-          <div style={{ ...viewerContainerStyle, marginTop: 16 }}>
-            <Space direction="vertical" style={{ width: "100%" }}>
-              <TreePatternAnalysis projectName={selectedProject} />
-
-              <PhylogeneticInsights
+          <ConfigProvider theme={temaDeContraste}>
+            {/* Padrões FPMax e bootstrap × suporte metodológico ligados
+                (mesma pergunta de M3, duas granularidades), mais o índice
+                fixo das seções (P1-1). */}
+            <div style={viewerContainerStyle}>
+              <DeepAnalysis
                 projectName={selectedProject}
-                // treeData={[metadata[0]]}
                 owidMetadata={dadosOWID}
                 loading={isLoading}
-                error={null}
               />
-            </Space>
-          </div>
+            </div>
+          </ConfigProvider>
         );
       case "newick":
       case "nexus":
@@ -542,20 +500,31 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
                 style={{ marginBottom: 16 }}
               />
             )}
-            <PhylogeneticTreeViewer data={modalContent} metadata={metadata} />
+            <PhylogeneticTreeViewer
+              data={modalContent}
+              projectName={selectedProject}
+              treeName={modalItem?.name}
+            />
           </div>
         );
       case "fasta":
       case "clustal":
         return (
           <div style={viewerContainerStyle}>
-            <MSAViewer data={modalContent} />
+            <MSAViewer data={modalContent} truncation={modalTruncationInfo} />
           </div>
         );
       case "table":
-        return <TableView content={modalContent} />;
+        return <TableView content={modalContent} fileName={modalItem?.name} />;
+      case "text":
+        return <LogViewer content={modalContent} fileName={modalItem?.name} />;
       case "json_paginated": {
-        return <PaginatedJsonViewer filePath={modalContent?.path} />;
+        return (
+          <PaginatedJsonViewer
+            filePath={modalContent?.path}
+            fileName={modalItem?.name}
+          />
+        );
       }
       case "image":
         return (
@@ -573,6 +542,9 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
               fileName={modalItem?.name}
               projectName={selectedProject}
               onClose={handleCloseModal}
+              truncated={!!modalTruncationInfo}
+              totalBytes={modalTruncationInfo?.totalBytes}
+              previewBytes={modalTruncationInfo?.previewBytes}
             />
           </div>
         );
@@ -613,7 +585,6 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
       );
       const isTree = isTreeFile(item);
       const isLoading = isItemLoading(item.path);
-      setShowAnalysis(true);
       return (
         <List.Item
           onClick={() => !isLoading && handleItemClick(item)}
@@ -641,7 +612,13 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
               ) : item.type === "directory" ? (
                 <FolderOutlined />
               ) : isTree && comparisonMode ? (
-                <FileOutlined style={{ color: "#52c41a" }} />
+                // Alternativa visível à seleção só por clique: a caixa reflete
+                // `selectedItems`; o clique nela sobe até a linha, que alterna.
+                <Checkbox
+                  checked={isSelected}
+                  onChange={() => {}}
+                  aria-label={`Select ${item.name} for comparison`}
+                />
               ) : (
                 <FileOutlined />
               )
@@ -727,10 +704,10 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
                     </Button>
                     <Button
                       icon={<BarChartOutlined />}
-                      type={showAnalysis ? "default" : "primary"}
-                      onClick={togglePatternAnalysis}
+                      type="primary"
+                      onClick={abrirDeepAnalysis}
                     >
-                      {showAnalysis ? "Deep Analysis" : "Hide Analysis"}
+                      Deep Analysis
                     </Button>
                   </Space>
                 )}
@@ -740,7 +717,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
             {comparisonMode && (
               <Alert
                 message="Active Comparison Mode"
-                description="Select two trees to compare. Use Ctrl+Click for multiple selection."
+                description="Click two trees to compare them."
                 type="info"
                 showIcon
                 action={
@@ -757,7 +734,7 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
             )}
 
             {error && (
-              <Alert message="Erro" description={error} type="error" showIcon />
+              <Alert message="Error" description={error} type="error" showIcon />
             )}
 
             <List
@@ -786,8 +763,22 @@ const ProjectExplorer = ({ initialProjectName = null }) => {
         footer={null}
         width="90vw"
         style={{ maxWidth: "90vw" }}
-        // destroyOnClose
       >
+        {/* P-07: o CQL e o alinhamento tratam a própria prévia (`CQLExecutor`,
+            `MSAViewer`, que também marca o QC como parcial); qualquer outro
+            tipo truncado (árvore, texto) abria a prévia como se fosse o
+            arquivo inteiro. */}
+        {modalTruncationInfo && !["cql", "fasta", "clustal"].includes(modalContentType) && (
+          <Alert
+            type="warning"
+            showIcon
+            message="This file is only partially loaded"
+            description={`The server sent ${descreverPrevia(
+              modalTruncationInfo,
+            )}. What is shown below, and any count or statistic computed from it, covers this part only.`}
+            style={{ marginBottom: 16 }}
+          />
+        )}
         {renderModalContent()}
       </Modal>
     </Card>

@@ -1,4 +1,3 @@
-// Tree/GeoDispersionMap.jsx
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -19,10 +18,8 @@ const GeoDispersionMap = ({ nodes, selectedNode, onNodeSelect }) => {
   useEffect(() => {
     if (!mapRef.current) return;
 
-    // Inicializar o mapa
     mapInstance.current = L.map(mapRef.current).setView([0, 0], 2);
 
-    // Adicionar camada base
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: "© OpenStreetMap contributors",
     }).addTo(mapInstance.current);
@@ -37,11 +34,9 @@ const GeoDispersionMap = ({ nodes, selectedNode, onNodeSelect }) => {
   useEffect(() => {
     if (!mapInstance.current || !nodes.length) return;
 
-    // Limpar marcadores anteriores
     markersRef.current.forEach((marker) => marker.remove());
     markersRef.current = [];
 
-    // Adicionar novos marcadores
     const markers = [];
     const bounds = L.latLngBounds();
 
@@ -63,7 +58,6 @@ const GeoDispersionMap = ({ nodes, selectedNode, onNodeSelect }) => {
 
     markersRef.current = markers;
 
-    // Ajustar zoom para mostrar todos os marcadores
     if (markers.length > 0) {
       mapInstance.current.fitBounds(bounds, { padding: [50, 50] });
     }

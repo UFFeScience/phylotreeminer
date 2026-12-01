@@ -64,7 +64,7 @@ const Highlights = () => {
     {
       icon: <FunctionOutlined style={{ fontSize: "24px", color: "#1890ff" }} />,
       title: "Pattern Mining with FPMax",
-      description: <p>Identify significant evolutionary patterns using the <a href="http://ceur-ws.org/Vol-90/grahne.pdf" target="_balnk">FPMax</a> algorithm for maximal frequent pattern mining, revealing sets of genetic characteristics that co-occur in specific lineages.</p>
+      description: <p>Identify patterns of clades shared by subsets of the trees using the <a href="http://ceur-ws.org/Vol-90/grahne.pdf" target="_balnk">FPMax</a> algorithm for maximal frequent pattern mining, revealing sets of genetic characteristics that co-occur in specific lineages.</p>
     },
   ];
 

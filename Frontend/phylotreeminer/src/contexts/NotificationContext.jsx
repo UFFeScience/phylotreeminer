@@ -1,7 +1,20 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { notification, Progress, Alert} from 'antd';
 
 const NotificationContext = createContext();
+
+/** Tempo até uma notificação persistente que chegou ao fim sair sozinha (G-02). */
+const AUTO_DISPENSA_MS = 8000;
+
+let contador = 0;
+/**
+ * Id único. `Date.now()` colide quando duas notificações nascem no mesmo
+ * milissegundo (chave React duplicada, e a segunda sobrescrevia a primeira).
+ */
+const novoIdDeNotificacao = () =>
+  typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `notificacao-${Date.now()}-${(contador += 1)}`;
 
 export const useNotification = () => {
   const context = useContext(NotificationContext);
@@ -25,23 +38,42 @@ export const useNotification = () => {
 
 export const NotificationProvider = ({ children }) => {
   const [notifications, setNotifications] = useState([]);
+  const temporizadores = useRef(new Map());
+
+  useEffect(() => {
+    const ativos = temporizadores.current;
+    return () => ativos.forEach((t) => clearTimeout(t));
+  }, []);
+
+  const removeNotification = (id) => {
+    clearTimeout(temporizadores.current.get(id));
+    temporizadores.current.delete(id);
+    setNotifications(prev => prev.filter(notif => notif.id !== id));
+  };
 
   const addNotification = (notificationConfig) => {
-    const id = Date.now().toString();
-    const newNotification = { id, ...notificationConfig };
-    
-    setNotifications(prev => [...prev, newNotification]);
-    
-    if (notificationConfig.showProgress) {
+    const id = novoIdDeNotificacao();
+
+    // Só entra na lista fixa o que tem estado a acompanhar: progresso, ou uma
+    // notificação persistente (`duration: 0`) que o chamador vai atualizar.
+    // Antes TODA notificação entrava, nunca saía (vazava um nó de DOM por
+    // chamada) e ainda aparecia duas vezes: na lista e no `notification` do
+    // antd (G-02, F-6).
+    if (notificationConfig.showProgress || notificationConfig.duration === 0) {
+      setNotifications(prev => [...prev, { id, ...notificationConfig }]);
       return id;
     }
-    
+
     notification[notificationConfig.type || 'info']({
+      // Mesma `key` = a mesma notificação: repetir o aviso (um efeito que roda
+      // duas vezes em desenvolvimento, uma nova tentativa) o atualiza em vez
+      // de empilhar outro igual.
+      key: notificationConfig.key ?? (typeof notificationConfig.message === 'string' ? notificationConfig.message : id),
       message: notificationConfig.message,
       description: notificationConfig.description,
       duration: notificationConfig.duration || 4.5,
     });
-    
+
     return id;
   };
 
@@ -51,10 +83,14 @@ export const NotificationProvider = ({ children }) => {
         notif.id === id ? { ...notif, ...updates } : notif
       )
     );
-  };
-
-  const removeNotification = (id) => {
-    setNotifications(prev => prev.filter(notif => notif.id !== id));
+    // Uma notificação persistente que chegou ao fim (sucesso, erro ou 100%)
+    // sai sozinha; o usuário pode fechá-la antes.
+    const terminou =
+      updates.type === 'success' || updates.type === 'error' || updates.progress >= 100;
+    if (terminou) {
+      clearTimeout(temporizadores.current.get(id));
+      temporizadores.current.set(id, setTimeout(() => removeNotification(id), AUTO_DISPENSA_MS));
+    }
   };
 
   const value = {

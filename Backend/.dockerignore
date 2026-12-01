@@ -1,0 +1,13 @@
+# Efetivo só se o build usar `Backend/` como contexto (`docker build Backend/`).
+# Este lote (M5.2) builda com a raiz do projeto como contexto — ver o
+# cabeçalho de `Backend/Dockerfile` — e nesse caso o Docker ignora este
+# arquivo; ele fica pronto para quando o contexto virar `Backend/` (achado
+# registrado no relatório do lote, não corrigido aqui).
+
+__pycache__/
+*.pyc
+.pytest_cache/
+tests/
+scripts/
+.git/
+.env

@@ -17,7 +17,6 @@ import bg7 from "../../assets/screen_7.png";
 import bg8 from "../../assets/screen_8.png";
 import bg9 from "../../assets/screen_9.png";
 import bg10 from "../../assets/screen_10.png";
-// import bg11 from "../../assets/screen_11.png";
 import bg12 from "../../assets/screen_12.png";
 import bg13 from "../../assets/screen_13.png";
 import bg14 from "../../assets/screen_14.png";
@@ -28,12 +27,8 @@ const carouselItems = [
   { image: bg3 },
   { image: bg4 },
   { image: bg5 },
-  // { image: bg6 },
   { image: bg7 },
-  // { image: bg8 },
-  // { image: bg9 },
   { image: bg10 },
-  // { image: bg11 },
   { image: bg12 },
   { image: bg13 },
   { image: bg14 },

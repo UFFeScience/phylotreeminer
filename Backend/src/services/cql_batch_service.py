@@ -8,6 +8,10 @@ import re
 import glob
 import tempfile
 
+from src.logging_conf import obter_logger
+
+logger = obter_logger(__name__)
+
 class CQLBatchRequest(BaseModel):
     project_name: str
     cql_content: str = Field(..., description="Conteúdo CQL completo para execução")
@@ -40,12 +44,12 @@ class CQLBatchService:
         """
         try:
             if not request.cql_content or not request.cql_content.strip():
-                raise HTTPException(status_code=400, detail="Conteúdo CQL vazio")
+                raise HTTPException(status_code=400, detail="Empty CQL content")
             
             blocks = self.parse_cql_blocks(request.cql_content)
             
             if not blocks:
-                raise HTTPException(status_code=400, detail="Nenhum comando CQL válido encontrado")
+                raise HTTPException(status_code=400, detail="No valid CQL command found")
             
             cql_batch_status[request.project_name] = {
                 "status": "starting",
@@ -67,7 +71,7 @@ class CQLBatchService:
             
             return {
                 "success": True,
-                "message": f"Execução em lote iniciada para {request.project_name}",
+                "message": f"Batch execution started for {request.project_name}",
                 "project_name": request.project_name,
                 "total_blocks": len(blocks),
                 "total_batches": cql_batch_status[request.project_name]["total_batches"]
@@ -75,8 +79,9 @@ class CQLBatchService:
             
         except HTTPException:
             raise
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Erro ao iniciar execução em lote: {str(e)}")
+        except Exception:
+            logger.exception("Erro ao iniciar execução em lote (projeto '%s')", request.project_name)
+            raise HTTPException(status_code=500, detail="Error while starting batch execution.")
 
     async def process_cql_batch(
         self,
@@ -105,9 +110,9 @@ class CQLBatchService:
                         else:
                             cql_batch_status[project_name]["failed_blocks"] += 1
                             
-                    except Exception as e:
+                    except Exception:
                         cql_batch_status[project_name]["failed_blocks"] += 1
-                        print(f"Erro no bloco {index}: {str(e)}")
+                        logger.exception("Erro no bloco %s (projeto '%s')", index, project_name)
                     
                     total_processed = (
                         cql_batch_status[project_name]["processed_blocks"] + 
@@ -136,9 +141,9 @@ class CQLBatchService:
             
             cql_batch_status[project_name]["status"] = "completed"
             
-        except Exception as e:
-            cql_batch_status[project_name]["status"] = f"failed: {str(e)}"
-            print(f"Erro no processamento em lote: {str(e)}")
+        except Exception:
+            cql_batch_status[project_name]["status"] = "failed"
+            logger.exception("Erro no processamento em lote (projeto '%s')", project_name)
 
     async def execute_single_block(self, block: str, parameters: dict, index: int):
         """
@@ -147,36 +152,75 @@ class CQLBatchService:
         try:
             from src.services.neo4j_services import neo4j_service
             
-            if not neo4j_service.connected:
-                return {"success": False, "error": "Neo4j não conectado"}
+            if not await neo4j_service.ensure_connected():
+                return {"success": False, "error": "Neo4j not connected"}
             
             result = await neo4j_service.execute_query(block, parameters)
             
             return {
                 "success": True, 
-                "message": f"Bloco {index} executado",
+                "message": f"Block {index} executed",
                 "result": result
             }
             
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+        except Exception:
+            logger.exception("Erro ao executar bloco %s", index)
+            return {"success": False, "error": "Error while running the CQL block."}
 
     def parse_cql_blocks(self, content: str) -> List[str]:
         """
-        Parseia o conteúdo CQL em blocos individuais de forma consistente
+        Parseia o conteúdo CQL em blocos individuais.
+
+        C-5e: dividir por `;` sem olhar para aspas quebra qualquer instrução cujo
+        dado contenha um `;` literal — descrições do GenBank trazem isso com
+        frequência (ex.: "African green monkey kidney cells 1 time; serogroup:
+        Spondweni"). Um único `;` dentro de string funde duas instruções em um
+        bloco (a segunda vira texto solto) ou corta uma em duas (a segunda fica
+        sem MATCH/MERGE). Ambos os casos falham na execução ou gravam lixo.
+
+        Este tokenizer varre caractere a caractere e só corta em `;` fora de
+        string simples/dupla, respeitando `\` como escape — mesma regra usada
+        pelo parser "inteligente" do frontend (`CQLExecutor.jsx`), mantida em
+        paridade para que os dois lados do sistema concordem no número de
+        blocos para o mesmo arquivo.
         """
         if not content:
             return []
-        
+
         cleaned_content = re.sub(r'//.*$', '', content, flags=re.MULTILINE)
         cleaned_content = re.sub(r'/\*[\s\S]*?\*/', '', cleaned_content)
-        
-        blocks = [
-            block.strip() + ';' 
-            for block in cleaned_content.split(';') 
-            if block.strip() and not block.strip().startswith('//')
-        ]
-        
+
+        blocks: List[str] = []
+        current: List[str] = []
+        in_single_quote = False
+        in_double_quote = False
+        escaped = False
+
+        for char in cleaned_content:
+            current.append(char)
+
+            if escaped:
+                escaped = False
+                continue
+
+            if char == '\\':
+                escaped = True
+                continue
+
+            if char == "'" and not in_double_quote:
+                in_single_quote = not in_single_quote
+            elif char == '"' and not in_single_quote:
+                in_double_quote = not in_double_quote
+            elif char == ';' and not in_single_quote and not in_double_quote:
+                block = ''.join(current).strip()
+                if block:
+                    blocks.append(block)
+                current = []
+
+        last_block = ''.join(current).strip()
+        if last_block:
+            blocks.append(last_block)
+
         return blocks
 
     def convert_block_to_parameterized(self, block: str) -> Tuple[str, dict]:
@@ -203,7 +247,7 @@ class CQLBatchService:
         Obtém o status atual da execução em lote
         """
         if project_name not in cql_batch_status:
-            raise HTTPException(status_code=404, detail="Nenhuma execução em lote encontrada para este projeto")
+            raise HTTPException(status_code=404, detail="No batch execution found for this project")
         
         return cql_batch_status[project_name]
 
@@ -213,9 +257,9 @@ class CQLBatchService:
         """
         if project_name in cql_batch_status:
             cql_batch_status[project_name]["status"] = "cancelled"
-            return {"success": True, "message": "Execução cancelada"}
+            return {"success": True, "message": "Execution cancelled"}
         
-        raise HTTPException(status_code=404, detail="Nenhuma execução em lote encontrada")
+        raise HTTPException(status_code=404, detail="No batch execution found")
 
 
 cql_batch_service = None

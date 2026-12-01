@@ -1,11 +1,23 @@
 import React from 'react';
-import { Card, Row, Col, Typography, Statistic, Alert, Spin, Space, Divider, Progress, Collapse } from 'antd';
+import { Card, Row, Col, Typography, Statistic, Alert, Spin, Space, Divider, Progress, Collapse, Tooltip } from 'antd';
+import { InfoCircleOutlined } from '@ant-design/icons';
 import PhylogeneticTreeViewer from './PhylogeneticTreeViewer';
 
 const { Title, Text } = Typography;
 const { Panel } = Collapse;
 
-const TreeComparisonViewer = ({ tree1, tree2, tree1Name, tree2Name, comparisonData, metadata }) => {
+/**
+ * Altura de cada árvore da comparação. Limitada (o modal chegava a ~4200 px
+ * com as duas árvores a 70 vh mais as métricas): o que não cabe se alcança com
+ * rolagem e zoom dentro do próprio painel, já enquadrado pelo Fit inicial.
+ */
+const ALTURA_DA_ARVORE = 'clamp(380px, 48vh, 520px)';
+
+/** Razão com três casas ("0.292"); `null` quando o máximo é indefinido ou nulo. */
+const razaoTexto = (valor, maximo) =>
+  valor == null || !maximo ? 'ratio: not applicable' : `ratio: ${(valor / maximo).toFixed(3)}`;
+
+const TreeComparisonViewer = ({ tree1, tree2, tree1Name, tree2Name, comparisonData, projectName }) => {
   if (!comparisonData) {
     return (
       <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '300px' }}>
@@ -15,120 +27,167 @@ const TreeComparisonViewer = ({ tree1, tree2, tree1Name, tree2Name, comparisonDa
     );
   }
 
+  const totalClados = (comparisonData.common_clades ?? 0) + (comparisonData.conflicting_clades ?? 0);
+
   return (
     <div style={{ padding: '20px' }}>
       <Title level={3}>Phylogenetic Tree Comparison</Title>
       
-      <Row gutter={[24, 24]}>
-        <Col span={12}>
-          <Card title={`Tree 1: ${tree1Name}`} size="small">
-            <div style={{ height: '400px' }}>
-              <PhylogeneticTreeViewer data={tree1} metadata={metadata} />
-            </div>
-          </Card>
-        </Col>
-        
-        <Col span={12}>
-          <Card title={`Tree 2: ${tree2Name}`} size="small">
-            <div style={{ height: '400px' }}>
-              <PhylogeneticTreeViewer data={tree2} metadata={metadata} />
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
-      <Divider />
-
-      {/* Similarity Score */}
-      <Card style={{ marginBottom: 24 }}>
-        <Title level={4}>Overall Similarity</Title>
-        <Space direction="vertical" style={{ width: '100%' }} size="large">
-          <Progress 
-            percent={comparisonData.similarity_score} 
-            status={comparisonData.similarity_score > 70 ? 'success' : comparisonData.similarity_score > 50 ? 'normal' : 'exception'}
-            format={percent => `${percent}%`}
-          />
-          <Text type="secondary">
-            {comparisonData.comparison_notes?.similarity_interpretation || 'Similarity analysis'}
-          </Text>
-        </Space>
-      </Card>
-
-      <Title level={4}>Distance Metrics</Title>
+      {/* P1-2 (M-01): as duas árvores empilhadas, em largura total, com a
+          distância normalizada ligada. Lado a lado eram ~590 px de largura por
+          400 de altura cada, ilegíveis com 51 táxons. */}
+      {/* Cláusulas de veredito do backend (`similarity_interpretation`,
+          `rf_interpretation`, `quartet_interpretation`, `consistency`) não são
+          exibidas: o mesmo par IQ-TREE x NJ (RF 28/96) saía como "muito parecidas"
+          enquanto o artigo o usa como exemplo de discordância. A tela mostra
+          fração, razão e definição; o juízo é de quem lê. */}
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col span={8}>
-          <Card>
+        <Col xs={24} md={12} xl={6}>
+          <Card style={{ height: '100%' }}>
             <Statistic
-              title="Robinson-Foulds Distance"
+              title={
+                <Space size={4}>
+                  Robinson-Foulds
+                  <Tooltip title="Number of bipartitions present in one tree and not the other. The unrooted maximum is 2(n−3).">
+                    <InfoCircleOutlined style={{ color: '#8c8c8c' }} />
+                  </Tooltip>
+                </Space>
+              }
               value={comparisonData.rf_distance}
-              valueStyle={{ color: comparisonData.rf_distance > 0 ? '#cf1322' : '#3f8600' }}
+              suffix={
+                comparisonData.rf_max
+                  ? <Text type="secondary" style={{ fontSize: 14 }}>{` / ${comparisonData.rf_max}`}</Text>
+                  : null
+              }
+              /* M-05: RF > 0 não é erro — dois métodos de inferência diferentes
+                 divergem normalmente. Cor neutra: o número fala por si, e o
+                 limiar de "grande" não tem fonte decidida. */
+              valueStyle={{ color: '#1F2937' }}
             />
-            <Text type="secondary">
-              {comparisonData.comparison_notes?.rf_interpretation || 'Measures topological differences between trees'}
-            </Text>
+            {/* O normalizado vem do backend. A interface o recalculava, e duas
+                fórmulas para a mesma grandeza divergem na primeira mudança. */}
+            {comparisonData.rf_normalized != null && (
+              <Progress
+                percent={Math.round(comparisonData.rf_normalized * 100)}
+                size="small"
+                showInfo={false}
+                strokeColor="#595959"
+                style={{ marginBottom: 4 }}
+              />
+            )}
+            <Text type="secondary">{razaoTexto(comparisonData.rf_distance, comparisonData.rf_max)}</Text>
           </Card>
         </Col>
-        
-        <Col span={8}>
-          <Card>
+
+        <Col xs={24} md={12} xl={6}>
+          <Card style={{ height: '100%' }}>
             <Statistic
-              title="Quartet Distance"
-              value={comparisonData.quartet_distance === -1 ? '--' : comparisonData.quartet_distance}
-              valueStyle={{ color: comparisonData.quartet_distance > 0 ? '#cf1322' : '#3f8600' }}
+              title={
+                <Space size={4}>
+                  Quartet
+                  <Tooltip title="Taxon quartets with different topology between the two trees. Requires binary trees.">
+                    <InfoCircleOutlined style={{ color: '#8c8c8c' }} />
+                  </Tooltip>
+                </Space>
+              }
+              /* D24 — o backend devolvia -1 para árvore não binária, e o -1 era
+                 dividido pelo máximo em dois lugares. Agora é `null` com motivo:
+                 indefinido é um estado, não um número. */
+              value={comparisonData.quartet_distance == null ? 'not defined' : comparisonData.quartet_distance}
+              suffix={
+                comparisonData.quartet_distance != null && comparisonData.quartet_max
+                  ? <Text type="secondary" style={{ fontSize: 14 }}>{` / ${comparisonData.quartet_max}`}</Text>
+                  : null
+              }
+              valueStyle={
+                comparisonData.quartet_distance == null
+                  ? { color: '#595959', fontSize: 20 }
+                  : { color: '#1F2937' }
+              }
             />
-            <Text type="secondary">
-              {comparisonData.comparison_notes?.quartet_interpretation || 'Based on discordant quartets'}
-            </Text>
+            {comparisonData.quartet_note ? (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginTop: 8 }}
+                message="Why it doesn't apply"
+                description={<Text style={{ fontSize: 12 }}>{comparisonData.quartet_note}</Text>}
+              />
+            ) : (
+              <Text type="secondary">
+                {razaoTexto(comparisonData.quartet_distance, comparisonData.quartet_max)}
+              </Text>
+            )}
           </Card>
         </Col>
-        
-        <Col span={8}>
-          <Card>
+
+        <Col xs={24} md={12} xl={4}>
+          <Card style={{ height: '100%' }}>
             <Statistic
-              title="Common Clades"
-              value={comparisonData.common_clades}
-              valueStyle={{ color: '#3f8600' }}
+              title="Shared clades"
+              value={totalClados > 0 ? `${comparisonData.common_clades} / ${totalClados}` : 'not applicable'}
+              valueStyle={{ color: '#1F2937', fontSize: totalClados > 0 ? 24 : 20 }}
             />
-            <Text type="secondary">Clades shared between trees</Text>
+            {totalClados > 0 && (
+              <Progress
+                percent={Number(((comparisonData.common_clades / totalClados) * 100).toFixed(1))}
+                size="small"
+                strokeColor="#595959"
+                format={percent => `${percent}%`}
+              />
+            )}
+          </Card>
+        </Col>
+        <Col xs={12} xl={4}>
+          <Card style={{ height: '100%' }}>
+            <Statistic
+              title="Conflicting clades"
+              value={comparisonData.conflicting_clades}
+              valueStyle={{ color: '#1F2937' }}
+            />
+            <Text type="secondary">Present in only one tree</Text>
+          </Card>
+        </Col>
+        <Col xs={12} xl={4}>
+          <Card style={{ height: '100%' }}>
+            <Statistic
+              title="Total taxa"
+              value={comparisonData.taxon_count}
+              valueStyle={{ color: '#1F2937' }}
+            />
+            <Text type="secondary">Sequences analyzed</Text>
           </Card>
         </Col>
       </Row>
 
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col span={8}>
-          <Card>
-            <Statistic
-              title="Conflicting Clades"
-              value={comparisonData.conflicting_clades}
-              valueStyle={{ color: comparisonData.conflicting_clades > 0 ? '#cf1322' : '#3f8600' }}
-            />
-            <Text type="secondary">Clades present in only one tree</Text>
+      <Row gutter={[24, 24]}>
+        <Col span={24}>
+          <Card title={`Tree 1: ${tree1Name}`} size="small">
+            <div style={{ height: ALTURA_DA_ARVORE }}>
+              <PhylogeneticTreeViewer
+                data={tree1}
+                projectName={projectName}
+                treeName={tree1Name}
+                normalizeByDefault
+              />
+            </div>
           </Card>
         </Col>
-        
-        <Col span={8}>
-          <Card>
-            <Statistic
-              title="Total Taxa"
-              value={comparisonData.taxon_count}
-              valueStyle={{ color: '#1890ff' }}
-            />
-            <Text type="secondary">Number of species/sequences analyzed</Text>
-          </Card>
-        </Col>
-        
-        <Col span={8}>
-          <Card>
-            <Statistic
-              title="Similarity"
-              value={comparisonData.similarity_score}
-              suffix="%"
-              valueStyle={{ color: comparisonData.similarity_score > 70 ? '#3f8600' : comparisonData.similarity_score > 50 ? '#faad14' : '#cf1322' }}
-            />
-            <Text type="secondary">Percentage of shared clades</Text>
+
+        <Col span={24}>
+          <Card title={`Tree 2: ${tree2Name}`} size="small">
+            <div style={{ height: ALTURA_DA_ARVORE }}>
+              <PhylogeneticTreeViewer
+                data={tree2}
+                projectName={projectName}
+                treeName={tree2Name}
+                normalizeByDefault
+              />
+            </div>
           </Card>
         </Col>
       </Row>
+
 
       <Divider />
 
@@ -159,9 +218,58 @@ const TreeComparisonViewer = ({ tree1, tree2, tree1Name, tree2Name, comparisonDa
         </Col>
       </Row>
 
+      <div>
+
+      {comparisonData.conflicting_clades > 0 && (
+        <>
+          {/* M-02: o texto anterior dizia "significant differences" para
+              qualquer RF > 0, inclusive 4 de 96, ao lado de "nearly identical".
+              Agora só números: quantos clados aparecem em uma árvore só e o RF
+              com o seu máximo. Sem adjetivo e sem limiar. */}
+          <Alert
+            message="Clades present in only one tree"
+            description={
+              <Space direction="vertical">
+                <Text>
+                  {comparisonData.conflicting_clades} of{' '}
+                  {comparisonData.common_clades + comparisonData.conflicting_clades} clades appear in only one of the two trees
+                  {comparisonData.rf_max
+                    ? `; RF = ${comparisonData.rf_distance} of a possible ${comparisonData.rf_max}.`
+                    : '.'}
+                </Text>
+                <Text type="secondary">
+                  A clade is counted here when it is present in one tree and absent from the other.
+                </Text>
+              </Space>
+            }
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
+        </>
+      )}
+
+      {comparisonData.common_clades > 0 && (
+        <>
+          <Alert
+            message="Clades present in both trees"
+            description={
+              <Text>
+                {comparisonData.common_clades} of{' '}
+                {comparisonData.common_clades + comparisonData.conflicting_clades} clades are present in both trees.
+              </Text>
+            }
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+          />
+        </>
+      )}
+      </div>
+
       <Collapse ghost style={{ marginBottom: 24 }}>
-        <Panel header="Metric Interpretation" key="1">
-          <Space direction="horizontal" style={{ width: '100%' }}>
+        <Panel header="Metric definitions" key="1">
+          <Space direction="vertical" style={{ width: '100%' }}>
             <Alert
               message="Robinson-Foulds Distance"
               description={
@@ -187,11 +295,10 @@ const TreeComparisonViewer = ({ tree1, tree2, tree1Name, tree2Name, comparisonDa
             />
             
             <Alert
-              message="Similarity"
+              message="Shared clades"
               description={
                 <Text>
-                  Percentage of clades shared between the trees. 
-                  Values above 70% indicate high similarity, while below 30% indicate very different trees.
+                  Fraction of the clades of the two trees that are present in both.
                 </Text>
               }
               type="info"
@@ -200,50 +307,6 @@ const TreeComparisonViewer = ({ tree1, tree2, tree1Name, tree2Name, comparisonDa
           </Space>
         </Panel>
       </Collapse>
-      <Space direction="horizontal">
-
-      {comparisonData.conflicting_clades > 0 && (
-        <>
-          <Divider />
-          <Alert
-            message="Detected Incongruences"
-            description={
-              <Space direction="vertical">
-                <Text>
-                  {comparisonData.conflicting_clades} clades with topological conflict were found between the trees.
-                  This indicates that these trees have significant differences in their phylogenetic structure.
-                </Text>
-                <Text type="secondary">
-                  Conflicting clades are those present in only one of the trees, suggesting differences 
-                  in phylogenetic inference or in the data used.
-                </Text>
-              </Space>
-            }
-            type="warning"
-            showIcon
-            style={{height:'150px'}}
-          />
-        </>
-      )}
-
-      {comparisonData.common_clades > 0 && (
-        <>
-          <Divider />
-          <Alert
-            message="Consistent Clades"
-            description={
-              <Text>
-                {comparisonData.common_clades} clades are shared between the trees, indicating 
-                consistent aspects of the inferred phylogeny.
-              </Text>
-            }
-            type="success"
-            showIcon
-            style={{height:'150px'}}
-          />
-        </>
-      )}
-      </Space>
     </div>
   );
 };

@@ -17,14 +17,11 @@ import {
 import GitHubIcon from '@mui/icons-material/GitHub';
 import Logo from './logo';
 
-
 const navLinks = [
     { label: 'Highlights', href: '#highlights' },
     { label: 'About', href: '#sobre' },
-    // { label: 'FAQ', href: '#faq' },
     { label: 'Documentation', href: '/doc' },
 ];
-
 
 const AppAppBar = ({ mode, toggleColorMode }) => {
     const navigate = useNavigate();

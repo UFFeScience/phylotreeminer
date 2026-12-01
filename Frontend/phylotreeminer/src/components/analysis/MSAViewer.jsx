@@ -19,11 +19,19 @@ import {
 import Layout from "antd/es/layout/layout";
 import EntropyChart from "./msaComponents/EntropyChart";
 import MultiQCStats from "./msaComponents/MultiQCStats";
+import { descreverPrevia } from "../displayData/utils/previaTruncada";
+import { estiloDeTag } from "../../themes";
+import { mediaGC } from "../../utils/conteudoGC";
 import { sortSequencesBySimilarity } from "./utils/bioUtils";
 
 const { Text } = Typography;
 
-const MSAViewer = ({ data, onSequenceSelect }) => {
+// `truncation` (`{totalBytes, previewBytes}`) vem do explorador quando `GET /file`
+// devolveu só o começo do arquivo (P0-5, Ms-01): tudo o que esta tela calcula
+// — número de sequências, comprimento, relatório de qualidade — vale só para a
+// prévia, e a tela precisa dizer isso.
+const MSAViewer = ({ data, onSequenceSelect, truncation = null }) => {
+  const parcial = Boolean(truncation);
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const [conservationData, setConservationData] = useState([]);
@@ -71,7 +79,7 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
         ([id, sequence]) => ({ id, sequence }),
       );
       if (parsedSequences.length === 0)
-        throw new Error("Formato CLUSTAL inválido ou sem sequências.");
+        throw new Error("Invalid CLUSTAL format or no sequences.");
       return parsedSequences;
     } else {
       const sequences = [];
@@ -98,7 +106,7 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
       if (currentSeq) sequences.push(currentSeq);
 
       if (sequences.length === 0)
-        throw new Error("Nenhuma sequência FASTA válida encontrada.");
+        throw new Error("No valid FASTA sequence found.");
       return sequences;
     }
   };
@@ -116,7 +124,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
   useEffect(() => {
     if (!data) return;
     try {
-      // 1. Parse do arquivo
       const parsedResults = universalAlignmentParser(data);
 
       if (parsedResults.length > 0) {
@@ -126,17 +133,15 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
         // 3. Cálculo de Conservação baseado no novo dataset
         const conservation = calculateConservation(sorted);
 
-        // 4. Atualização Única de Estados
         setSequences(sorted);
         setConservationData(conservation);
 
-        // 5. Geração do Report (QC)
         generateReport(sorted, conservation);
       }
       setError(null);
     } catch (err) {
       console.error(err);
-      setError("Erro ao analisar o arquivo: " + err.message);
+      setError("Could not parse the file: " + err.message);
     }
   }, [data]);
 
@@ -331,12 +336,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
     }
     ctx.restore();
 
-    // ctx.fillStyle = '#FFFECAFF';
-    // ctx.font = '10px sans-serif';
-    // ctx.fillText('1.0', labelWidth - 25, rulerHeight + 5);
-    // ctx.fillText('0.5', labelWidth - 25, rulerHeight + conservationBarHeight / 2);
-    // ctx.fillText('0.0', labelWidth - 25, topReservedSpace - 2);
-
     ctx.save();
     ctx.strokeStyle = "#aaa";
     ctx.lineWidth = 1;
@@ -366,14 +365,12 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
 
     ctx.restore();
 
-    // Legenda de Conservação
     ctx.fillStyle = "rgba(42, 157, 143, 0.6)";
     ctx.fillRect(5, rulerHeight + 5, 10, 10);
     ctx.fillStyle = "#333";
     ctx.font = "10px sans-serif";
     ctx.fillText("Conservation", 20, rulerHeight + 13);
 
-    // Legenda de Gaps
     ctx.fillStyle = "rgb(0,0,0, 0.6)";
     ctx.fillRect(5, rulerHeight + 25, 10, 10);
     ctx.fillStyle = "#333";
@@ -502,16 +499,13 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
 
   const generateReport = (seqs, conservation) => {
     const len = seqs[0].sequence.length;
-    const gcContents = seqs.map((s) => {
-      const gc = (s.sequence.match(/[GC]/g) || []).length;
-      return (gc / s.sequence.length) * 100;
-    });
+    const gcMedio = mediaGC(seqs);
 
     const avgIdentity = calculateAverageIdentity(seqs);
     const totalGapScore = conservation.reduce((a, b) => a + b.gap, 0);
 
     setReportData({
-      avgGC: (gcContents.reduce((a, b) => a + b, 0) / seqs.length).toFixed(2),
+      avgGC: gcMedio === null ? null : (gcMedio * 100).toFixed(2),
       avgIdentity: (avgIdentity * 100).toFixed(2),
       gapContent: ((totalGapScore / len) * 100).toFixed(2),
     });
@@ -542,7 +536,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
   const downloadAlignmentCompleteCapture = () => {
     if (sequences.length === 0) return;
 
-    // --- Configurações do Wrap Mode ---
     const basesPerLine = 60; // Quantas bases por bloco (igual ao padrão FASTA)
     const charWidth = 24; // Largura fixa para exportação nítida
     const charHeight = 18; // Altura da linha da sequência
@@ -556,7 +549,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
     // Cálculo da altura de um bloco (Sequências + Margem)
     const blockHeight = sequencesPerBlock * charHeight + blockPadding;
 
-    // Dimensões finais do Canvas
     const canvasWidth = labelWidth + basesPerLine * charWidth + 50;
     const canvasHeight = numBlocks * blockHeight + 50;
 
@@ -565,17 +557,14 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
     offCanvas.height = canvasHeight;
     const ctx = offCanvas.getContext("2d");
 
-    // Fundo Branco
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-    // Iterar por cada bloco (segmento da sequência)
     for (let b = 0; b < numBlocks; b++) {
       const startBase = b * basesPerLine;
       const endBase = Math.min(startBase + basesPerLine, totalBases);
       const blockYOffset = b * blockHeight + 20;
 
-      // Desenhar cada sequência dentro deste bloco
       sequences.forEach((seq, i) => {
         const y = blockYOffset + i * charHeight;
 
@@ -586,7 +575,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
         ctx.fillText(seq.id.substring(0, 25), 10, y + charHeight * 0.7);
         ctx.fillText(rangeText, labelWidth - 40, y + charHeight * 0.7);
 
-        // 2. Desenhar as Bases do Segmento
         for (let j = startBase; j < endBase; j++) {
           const char = seq.sequence[j] || "-";
           const x = labelWidth + (j - startBase) * charWidth;
@@ -596,10 +584,8 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
             colorScheme === "nucleotide" ? nucleotideColors : aminoacidColors;
           ctx.fillStyle = colors[char] || "#F3F4F6";
 
-          // Desenha o box colorido
           ctx.fillRect(x, y, charWidth, charHeight);
 
-          // Desenha a letra
           ctx.fillStyle = "#000000";
           ctx.font = "bold 10px Monospace";
           ctx.textAlign = "center";
@@ -608,7 +594,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
         }
       });
 
-      // Linha separadora discreta entre blocos
       ctx.strokeStyle = "#eeeeee";
       ctx.beginPath();
       ctx.moveTo(10, blockYOffset + blockHeight - 10);
@@ -616,7 +601,6 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
       ctx.stroke();
     }
 
-    // Executar Download
     const link = document.createElement("a");
     link.download = `MSA_complete_alignment_wrapped_${Date.now()}.png`;
     link.href = offCanvas.toDataURL("image/png");
@@ -640,7 +624,7 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
                 type={colorScheme === "nucleotide" ? "primary" : "default"}
                 size="small"
               >
-                Nucleotídeo
+                Nucleotide
               </Button>
 
               <Button
@@ -685,7 +669,7 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
       >
         {error && (
           <Alert
-            message="Erro"
+            message="Error"
             description={error}
             type="error"
             showIcon
@@ -695,6 +679,17 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
 
         {!error && sequences.length > 0 && (
           <>
+            {parcial && (
+              <Alert
+                type="warning"
+                showIcon
+                message="Partial alignment: preview only"
+                description={`The file is larger than the preview limit, so only ${descreverPrevia(
+                  truncation,
+                )} was loaded. The sequences drawn, the sequence count and the quality report below cover this preview only; sequences after it are missing, and the last one shown may be cut.`}
+                style={{ marginBottom: 16 }}
+              />
+            )}
             <div
               ref={containerRef}
               style={{ height: "45vh", width: "100%", overflow: "hidden" }}
@@ -710,58 +705,54 @@ const MSAViewer = ({ data, onSequenceSelect }) => {
               />
             </div>
             <div style={{ paddingTop: "16px" }}>
-              <Tag>Sequences: {sequences.length}</Tag>
+              <Tag style={parcial ? estiloDeTag("aviso") : undefined}>
+                Sequences: {sequences.length}
+                {parcial ? " (partial: preview only)" : ""}
+              </Tag>
               <Tag>
                 Length:{" "}
                 {sequences.length > 0 ? sequences[0].sequence.length : 0}
               </Tag>
             </div>
-            <span style={{ color: "white", fontSize: "8@px" }}>
-              By Aissa S. Cezario Desiderio
-            </span>
             {reportData && (
               <Card
                 size="small"
-                title="Quality Report (QC Summary)"
+                title={
+                  parcial ? (
+                    <Space>
+                      Quality Report (QC Summary)
+                      <Tag style={estiloDeTag("aviso")}>partial: preview only</Tag>
+                    </Space>
+                  ) : (
+                    "Quality Report (QC Summary)"
+                  )
+                }
                 style={{ marginTop: 16 }}
               >
                 <Flex justify="space-around">
                   <div style={{ textAlign: "center" }}>
-                    <Text type="secondary">Average</Text>
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: "bold",
-                        color:
-                          reportData.avgIdentity > 70 ? "#52c41a" : "#faad14",
-                      }}
-                    >
+                    {/* Média sobre pares de sequências adjacentes no arquivo;
+                        coluna igual conta como acerto (lacuna com lacuna
+                        inclusive), dividido pelo comprimento do alinhamento. */}
+                    <Text type="secondary">Identity, adjacent pairs</Text>
+                    <div style={{ fontSize: "18px", fontWeight: "bold" }}>
                       {reportData.avgIdentity}%
                     </div>
                   </div>
                   <div style={{ textAlign: "center" }}>
-                    <Text type="secondary">GC Content</Text>
+                    <Text type="secondary">GC content (A/C/G/T only)</Text>
                     {/* No FastQC, conteúdo GC (módulo "Conteúdo GC por sequência")Mede a porcentagem de bases de guanina (G) e citosina (C) em cada sequência lida. */}
                     <div style={{ fontSize: "18px", fontWeight: "bold" }}>
-                      {reportData.avgGC}%
+                      {reportData.avgGC === null ? "not applicable" : `${reportData.avgGC}%`}
                     </div>
                   </div>
                   <div style={{ textAlign: "center" }}>
                     <Text type="secondary">Total Gaps</Text>
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: "bold",
-                        color: reportData.gapContent > 20 ? "#ff4d4f" : "#333",
-                      }}
-                    >
+                    <div style={{ fontSize: "18px", fontWeight: "bold" }}>
                       {reportData.gapContent}%
                     </div>
                   </div>
                 </Flex>
-                {/* <EntropyChart
-                  data={conservationData.map((d, i) => ({ ...d, index: i }))}
-                /> */}
                 <MultiQCStats sequences={sequences} />
               </Card>
             )}

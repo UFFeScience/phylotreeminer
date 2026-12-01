@@ -23,10 +23,13 @@ import {
   FileTextOutlined,
   SyncOutlined,
   CheckCircleOutlined,
-  ExclamationCircleOutlined,
   CloseCircleOutlined,
   ClockCircleOutlined,
+  MinusCircleOutlined,
 } from "@ant-design/icons";
+import { httpGet } from "../../services/http";
+import { STATUS_MAP } from "../../constants/executionStatus";
+import { formatarDataHora, formatarHora } from "../../utils/formatarData";
 
 const { Title, Text } = Typography;
 
@@ -34,16 +37,11 @@ const SystemHealth = () => {
   const [healthData, setHealthData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const API_BASE_URL = "http://localhost:8000";
 
   const fetchHealthData = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/api/system/health`);
-      if (!response.ok) {
-        throw new Error("Falha ao carregar dados de saúde do sistema");
-      }
-      const data = await response.json();
+      const data = await httpGet("/api/system/health");
       setHealthData(data);
       setError(null);
     } catch (err) {
@@ -60,72 +58,47 @@ const SystemHealth = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const getStatusColor = (status) => {
-    switch (status) {
-      case "running":
-        return "blue";
-      case "completed":
-        return "green";
-      case "failed":
-        return "red";
-      case "idle":
-        return "default";
-      default:
-        return "gray";
-    }
-  };
-
-  const getStatusIcon = (status) => {
-    switch (status) {
-      case "running":
-        return <SyncOutlined spin />;
-      case "completed":
-        return <CheckCircleOutlined />;
-      case "failed":
-        return <CloseCircleOutlined />;
-      case "idle":
-        return <ClockCircleOutlined />;
-      default:
-        return <ExclamationCircleOutlined />;
-    }
-  };
-
+  // `status` vem direto de `resolver_estado` (DEC pendente — achado da
+  // revisao do BMC de 2026-10-16): este componente filtrava por um campo que
+  // o backend nunca devolvia, então "Completed"/"Failed"/"Idle" ficavam
+  // sempre zerados. `STATUS_MAP` é a mesma fonte única que `ProvenanceView`
+  // usa — reusar em vez de reinventar cor/ícone/texto por estado aqui.
   const columns = [
     {
-      title: "Projeto",
+      title: "Project",
       dataIndex: "name",
       key: "name",
       render: (text) => <Text strong>{text}</Text>,
     },
     {
       title: "Status",
-      dataIndex: "process_running",
+      dataIndex: "status",
       key: "status",
-      render: (running, record) => (
-        <Tag
-          color={getStatusColor(running ? "running" : record.status)}
-          icon={getStatusIcon(running ? "running" : record.status)}
-        >
-          {running ? "Executando" : record.status}
-        </Tag>
-      ),
+      render: (status) => {
+        const info = STATUS_MAP[status] || STATUS_MAP.unknown;
+        return (
+          <Tag color={info.color} icon={info.icon}>
+            {info.text}
+          </Tag>
+        );
+      },
     },
     {
       title: "Logs",
       dataIndex: "log_files",
       key: "logs",
       render: (files) => (
-        <Text type="secondary">{files?.length || 0} arquivo(s)</Text>
+        <Text type="secondary">{files?.length || 0} file(s)</Text>
       ),
     },
     {
-      title: "Última Modificação",
+      title: "Last Modified",
       dataIndex: "log_modified",
       key: "modified",
-      render: (date) => (date ? new Date(date).toLocaleString() : "N/A"),
+      render: (date) => (date ? formatarDataHora(date) : "N/A"),
     },
     {
-      title: "Ações",
+      title: "Actions",
       key: "actions",
       render: (_, record) => (
         <Space>
@@ -134,7 +107,7 @@ const SystemHealth = () => {
             icon={<FileTextOutlined />}
             disabled={!record.has_outputs}
           >
-            Ver Logs
+            View Logs
           </Button>
         </Space>
       ),
@@ -145,7 +118,7 @@ const SystemHealth = () => {
     return (
       <div style={{ textAlign: "center", padding: "50px" }}>
         <Spin size="large" />
-        <div style={{ marginTop: 16 }}>Carregando status do sistema...</div>
+        <div style={{ marginTop: 16 }}>Loading system status...</div>
       </div>
     );
   }
@@ -153,12 +126,12 @@ const SystemHealth = () => {
   if (error) {
     return (
       <Alert
-        message="Erro"
+        message="Error"
         description={error}
         type="error"
         action={
           <Button size="small" onClick={fetchHealthData}>
-            Tentar Novamente
+            Try again
           </Button>
         }
       />
@@ -182,7 +155,16 @@ const SystemHealth = () => {
   const failedCount = tableData.filter(
     (item) => item.status === "failed"
   ).length;
-  const idleCount = tableData.filter((item) => item.status === "idle").length;
+  // `idle` não existe mais em `ESTADOS` (D22 o separou em `interrupted` e
+  // `never_run`) — o cartão mostra `interrupted`, o mais acionável dos dois.
+  const interruptedCount = tableData.filter(
+    (item) => item.status === "interrupted"
+  ).length;
+  // Os cinco estados somam o total: antes `never_run` ficava fora dos cartões
+  // e 0 + 19 + 0 + 2 não fechava com os 22 projetos (E-04).
+  const neverRunCount = tableData.filter(
+    (item) => item.status === "never_run"
+  ).length;
 
   return (
     <div style={{ padding: "24px" }}>
@@ -190,7 +172,7 @@ const SystemHealth = () => {
         <Col span={24}>
           <Flex horizontal justify="space-between">
             <Title level={2}>
-              <DashboardOutlined /> Saúde do Sistema (Alpha)
+              <DashboardOutlined /> System Health (Alpha)
             </Title>
             <Flex vertical>
               <Button
@@ -199,55 +181,65 @@ const SystemHealth = () => {
                 loading={loading}
                 style={{ width: "260px", marginBottom: "8px" }}
               >
-                Atualizar
+                Refresh
               </Button>
               <Text type="secondary">
-                Última atualização:{" "}
+                Last updated:{" "}
                 {healthData?.timestamp
-                  ? new Date(healthData.timestamp).toLocaleString()
+                  ? formatarDataHora(healthData.timestamp)
                   : "N/A"}
               </Text>
             </Flex>
           </Flex>
         </Col>
 
-        <Col span={6}>
+        <Col flex="1 1 180px">
           <Card>
             <Statistic
-              title="Projetos em Execução"
+              title="Running Projects"
               value={runningCount}
               valueStyle={{ color: "#1890ff" }}
               prefix={<SyncOutlined spin />}
             />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col flex="1 1 180px">
           <Card>
             <Statistic
-              title="Projetos Concluídos"
+              title="Completed Projects"
               value={completedCount}
               valueStyle={{ color: "#52c41a" }}
               prefix={<CheckCircleOutlined />}
             />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col flex="1 1 180px">
           <Card>
             <Statistic
-              title="Projetos com Falha"
+              title="Failed Projects"
               value={failedCount}
               valueStyle={{ color: "#ff4d4f" }}
               prefix={<CloseCircleOutlined />}
             />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col flex="1 1 180px">
           <Card>
             <Statistic
-              title="Projetos Inativos"
-              value={idleCount}
+              title="Interrupted Projects"
+              value={interruptedCount}
               valueStyle={{ color: "#d9d9d9" }}
               prefix={<ClockCircleOutlined />}
+            />
+          </Card>
+        </Col>
+        <Col flex="1 1 180px">
+          <Card>
+            <Statistic
+              title="Never Run Projects"
+              value={neverRunCount}
+              valueStyle={{ color: "#8c8c8c" }}
+              prefix={<MinusCircleOutlined />}
             />
           </Card>
         </Col>
@@ -258,7 +250,7 @@ const SystemHealth = () => {
               title={
                 <Space>
                   <SyncOutlined spin />
-                  <span>Workflows em Execução</span>
+                  <span>Running Workflows</span>
                   <Badge count={runningCount} showZero={false} />
                 </Space>
               }
@@ -277,7 +269,7 @@ const SystemHealth = () => {
                         <Space direction="vertical" size="small">
                           <Text>PID: {item.pid || "N/A"}</Text>
                           <Text type="secondary">
-                            Logs: {item.log_files?.length || 0} arquivo(s)
+                            Logs: {item.log_files?.length || 0} file(s)
                           </Text>
                         </Space>
                       }
@@ -295,7 +287,7 @@ const SystemHealth = () => {
             title={
               <Space>
                 <ProjectOutlined />
-                <span>Todos os Projetos</span>
+                <span>All Projects</span>
                 <Badge count={tableData.length} showZero />
               </Space>
             }
@@ -308,23 +300,22 @@ const SystemHealth = () => {
               expandable={{
                 expandedRowRender: (record) => (
                   <div style={{ margin: 0 }}>
-                    <Text strong>Detalhes:</Text>
+                    <Text strong>Details:</Text>
                     <Divider style={{ margin: "8px 0" }} />
                     <Space direction="vertical">
-                      <Text>Existe: {record.exists ? "Sim" : "Não"}</Text>
+                      <Text>Exists: {record.exists ? "Yes" : "No"}</Text>
                       <Text>
-                        Tem outputs: {record.has_outputs ? "Sim" : "Não"}
+                        Has outputs: {record.has_outputs ? "Yes" : "No"}
                       </Text>
                       <Text>
-                        Processo ativo: {record.process_running ? "Sim" : "Não"}
+                        Process running: {record.process_running ? "Yes" : "No"}
                       </Text>
                       {record.latest_log && (
-                        <Text>Log principal: {record.latest_log}</Text>
+                        <Text>Main log: {record.latest_log}</Text>
                       )}
                       {record.log_size && (
                         <Text>
-                          Tamanho do log: {(record.log_size / 1024).toFixed(2)}{" "}
-                          KB
+                          Log size: {(record.log_size / 1024).toFixed(2)} KB
                         </Text>
                       )}
                     </Space>
@@ -337,28 +328,28 @@ const SystemHealth = () => {
         </Col>
 
         <Col span={24}>
-          <Card title="Informações do Sistema">
+          <Card title="System Information">
             <Row gutter={16}>
               <Col span={8}>
                 <Statistic
-                  title="Workflows Ativos"
+                  title="Active Workflows"
                   value={healthData?.running_workflows?.length || 0}
                   prefix={<SyncOutlined />}
                 />
               </Col>
               <Col span={8}>
                 <Statistic
-                  title="Total de Projetos"
+                  title="Total Projects"
                   value={tableData.length}
                   prefix={<ProjectOutlined />}
                 />
               </Col>
               <Col span={8}>
                 <Statistic
-                  title="Tempo do Servidor"
+                  title="Server Time"
                   value={
                     healthData?.timestamp
-                      ? new Date(healthData.timestamp).toLocaleTimeString()
+                      ? formatarHora(healthData.timestamp)
                       : "N/A"
                   }
                   prefix={<ClockCircleOutlined />}

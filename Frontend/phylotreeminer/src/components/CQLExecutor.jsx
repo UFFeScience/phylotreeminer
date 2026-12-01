@@ -31,6 +31,7 @@ import {
 import { useNotification } from "../contexts/NotificationContext";
 import { useUser } from "../contexts/UserContext";
 import { useNavigate } from "react-router-dom";
+import { httpPost } from "../services/http";
 
 const { Title, Text } = Typography;
 const { Dragger } = Upload;
@@ -41,6 +42,9 @@ const CQLExecutor = ({
   fileName: initialName,
   projectName = null,
   onClose,
+  truncated = false,
+  totalBytes = null,
+  previewBytes = null,
 }) => {
   const [editedCommands, setEditedCommands] = useState({});
   const [fileContent, setFileContent] = useState("");
@@ -63,6 +67,9 @@ const CQLExecutor = ({
   });
   const [cqlBlocks, setCqlBlocks] = useState([]);
   const [executionDetails, setExecutionDetails] = useState([]);
+  // M4.23: banner de "Neo4j fora do ar" — distinto do erro genérico de comando,
+  // preenchido a partir do corpo 503 devolvido por /api/cql/execute[-batch].
+  const [neo4jUnavailable, setNeo4jUnavailable] = useState(null);
   const { userId } = useUser();
   const navigate = useNavigate();
   const abortControllerRef = useRef(null);
@@ -73,10 +80,29 @@ const CQLExecutor = ({
     isExecuting: false,
     isPaused: false,
   });
+  // Correção: executeNextCommand se rechama via setTimeout referenciando a
+  // si mesma (closure da própria função), então nunca vê os re-renders
+  // seguintes — o `executionStats` fechado nessa cadeia fica travado no
+  // valor de quando a execução começou. finishExecution/notificação final
+  // liam esse `executionStats` direto e mostravam sucesso/falha zerados ou
+  // desatualizados. O ref é atualizado de forma síncrona junto de todo
+  // `setExecutionStats`, então sempre reflete o valor real mais recente,
+  // independentemente de qual closure o está lendo.
+  const executionStatsRef = useRef(executionStats);
   const { addNotification, removeNotification, updateNotification } =
     useNotification();
 
-  const API_BASE_URL = "http://localhost:8000";
+  // Substitui todo `setExecutionStats` direto: mantém executionStatsRef
+  // sincronizado no mesmo instante, para leitura confiável fora de render
+  // (dentro de closures de fetch/setTimeout, onde o estado do React pode
+  // estar desatualizado).
+  const updateExecutionStats = (updater) => {
+    setExecutionStats((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      executionStatsRef.current = next;
+      return next;
+    });
+  };
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -127,7 +153,7 @@ const CQLExecutor = ({
 
     console.log(`Parsed blocks: ${blocks.length} commands found`);
 
-    setExecutionStats((prev) => ({
+    updateExecutionStats((prev) => ({
       ...prev,
       totalBlocks: blocks.length,
       currentBlock: 0,
@@ -162,22 +188,13 @@ const CQLExecutor = ({
     );
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/cql/execute`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: commandToExecute,
-          parameters: {},
-          user_id: userId,
-        }),
+      const result = await httpPost("/api/cql/execute", {
+        query: commandToExecute,
+        parameters: {},
+        user_id: userId,
       });
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || `HTTP ${response.status}`);
-      }
-
-      const result = await response.json();
+      setNeo4jUnavailable(null);
 
       setCqlBlocks((prev) => {
         const newBlocks = [...prev];
@@ -199,7 +216,7 @@ const CQLExecutor = ({
         ),
       );
 
-      setExecutionStats((prev) => ({
+      updateExecutionStats((prev) => ({
         ...prev,
         successfulBlocks: prev.successfulBlocks + 1,
         failedBlocks: prev.failedBlocks - 1,
@@ -214,6 +231,14 @@ const CQLExecutor = ({
       message.success(`Command ${commandIndex + 1} executed successfully`);
     } catch (error) {
       console.error(`Retry failed for command ${commandIndex + 1}:`, error);
+
+      // `httpPost` já lança `ApiError`; `isServiceUnavailable` é `status === 503`
+      // (era `err.isNeo4jUnavailable` marcado manualmente antes do F-8).
+      if (error.isServiceUnavailable) {
+        setNeo4jUnavailable({
+          message: error.message || "Neo4j is unavailable right now.",
+        });
+      }
 
       setExecutionDetails((prev) =>
         prev.map((detail, idx) =>
@@ -235,74 +260,6 @@ const CQLExecutor = ({
   const handleCommandEdit = (index, value) => {
     setEditedCommands((prev) => ({ ...prev, [index]: value }));
   };
-
-  // const escapeCQLString = (cqlBlock) => {
-  //   let escapedBlock = cqlBlock;
-
-  //   const metadataPatterns = [
-  //     /(MERGE\s*\(\w*:\s*Metadata\s*\{[^}]*value:\s*')([^']*)('[^}]*\}\))/gi,
-  //     /(CREATE\s*\(\w*:\s*Metadata\s*\{[^}]*value:\s*')([^']*)('[^}]*\}\))/gi,
-  //     /(\{value:\s*')([^']*)('\})/gi,
-  //   ];
-
-  //   metadataPatterns.forEach((pattern) => {
-  //     escapedBlock = escapedBlock.replace(
-  //       pattern,
-  //       (match, prefix, jsonContent, suffix) => {
-  //         try {
-  //           console.log(
-  //             "JSON content to escape:",
-  //             jsonContent.substring(0, 200) + "..."
-  //           );
-
-  //           let escapedJson = jsonContent.replace(/;/g, "\\;");
-
-  //           escapedJson = escapedJson.replace(/'/g, "''");
-
-  //           escapedJson = escapedJson
-  //             .replace(/\n/g, "\\\\n")
-  //             .replace(/\r/g, "\\\\r")
-  //             .replace(/\t/g, "\\\\t");
-
-  //           try {
-  //             const tempJsonForValidation = escapedJson
-  //               .replace(/''/g, "'")
-  //               .replace(/\\;/g, ";");
-  //             JSON.parse(tempJsonForValidation);
-  //             console.log("✅ JSON validation passed after escaping ;");
-  //           } catch (e) {
-  //             console.warn(
-  //               "JSON validation failed, using basic escape:",
-  //               e.message
-  //             );
-  //             escapedJson = jsonContent
-  //               .replace(/;/g, "\\;")
-  //               .replace(/'/g, "''");
-  //           }
-
-  //           const result = `${prefix}${escapedJson}${suffix}`;
-  //           console.log(
-  //             "Escaped result (first 300 chars):",
-  //             result.substring(0, 300)
-  //           );
-
-  //           if (jsonContent.includes(";") && !result.includes("\\;")) {
-  //             console.warn(
-  //               "⚠️  Ponto e vírgula não foi escapado corretamente!"
-  //             );
-  //           }
-
-  //           return result;
-  //         } catch (error) {
-  //           console.error("Failed to escape JSON content:", error);
-  //           return match;
-  //         }
-  //       }
-  //     );
-  //   });
-
-  //   return escapedBlock;
-  // };
 
   const parseCQLBlocks = (content) => {
     if (!content) return [];
@@ -407,7 +364,7 @@ const CQLExecutor = ({
 
     setIsExecuting(true);
 
-    setExecutionStats({
+    updateExecutionStats({
       totalBlocks: cqlBlocks.length,
       completedBlocks: 0,
       successfulBlocks: 0,
@@ -462,19 +419,11 @@ const CQLExecutor = ({
       executionQueueRef.current.length,
     );
 
-    setExecutionStats((prev) => ({
+    updateExecutionStats((prev) => ({
       ...prev,
       currentBlock: endIndex,
       status: "executing",
     }));
-
-    // setExecutionDetails((prev) =>
-    //   prev.map((detail, idx) =>
-    //     (idx >= blockIndex && idx < endIndex)
-    //       ? { ...detail, status: "executing", timestamp: new Date() }
-    //       : detail,
-    //   ),
-    // );
 
     setExecutionDetails((prev) => {
       const newDetails = [...prev];
@@ -491,35 +440,13 @@ const CQLExecutor = ({
     try {
       abortControllerRef.current = new AbortController();
 
-      const response = await fetch(`${API_BASE_URL}/api/cql/execute-batch`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          queries: currentChunk,
-          user_id: userId,
-        }),
-        signal: abortControllerRef.current.signal,
-      });
+      const result = await httpPost(
+        "/api/cql/execute-batch",
+        { queries: currentChunk, user_id: userId },
+        { signal: abortControllerRef.current.signal },
+      );
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || `HTTP ${response.status}`);
-      }
-
-      const result = await response.json();
-
-      // setExecutionDetails((prev) =>
-      //   prev.map((detail, idx) =>
-      //     (idx >= blockIndex && idx < endIndex)
-      //       ? {
-      //           ...detail,
-      //           status: "success",
-      //           result: result,
-      //           timestamp: new Date(),
-      //         }
-      //       : detail,
-      //   ),
-      // );
+      setNeo4jUnavailable(null);
 
       setExecutionDetails((prev) => {
         const newDetails = [...prev];
@@ -540,7 +467,7 @@ const CQLExecutor = ({
         return newDetails;
       });
 
-      setExecutionStats((prev) => {
+      updateExecutionStats((prev) => {
         const newStats = {
           ...prev,
           completedBlocks: prev.completedBlocks + currentChunk.length,
@@ -597,18 +524,12 @@ const CQLExecutor = ({
         error.message,
       );
 
-      // setExecutionDetails((prev) =>
-      //   prev.map((detail, idx) =>
-      //     (idx >= blockIndex && idx < endIndex)
-      //       ? {
-      //           ...detail,
-      //           status: "error",
-      //           error: error.message,
-      //           timestamp: new Date(),
-      //         }
-      //       : detail,
-      //   ),
-      // );
+      if (error.isServiceUnavailable) {
+        setNeo4jUnavailable({
+          message: error.message || "Neo4j is unavailable right now.",
+        });
+      }
+
       setExecutionDetails((prev) => {
         const newDetails = [...prev];
         for (let i = blockIndex; i < endIndex; i++) {
@@ -622,7 +543,7 @@ const CQLExecutor = ({
         return newDetails;
       });
 
-      setExecutionStats((prev) => {
+      updateExecutionStats((prev) => {
         const newStats = {
           ...prev,
           completedBlocks: prev.completedBlocks + currentChunk.length,
@@ -695,25 +616,23 @@ const CQLExecutor = ({
     setIsExecuting(false);
     setIsPaused(false);
 
-    const finalStats = { ...executionStats };
+    // Lê do ref, não do `executionStats` fechado nesta closure: quando
+    // finishExecution é chamada pela cadeia executeNextCommand → setTimeout
+    // → executeNextCommand, a closure é a de quando a execução começou, e
+    // `executionStats` ali está travado nos valores iniciais (ver comentário
+    // em executionStatsRef). O ref é sempre o valor mais recente.
+    const finalStats = { ...executionStatsRef.current };
 
-    setExecutionResult({
-      success,
-      stats: {
-        totalBlocks: finalStats.totalBlocks,
-        executedBlocks: finalStats.successfulBlocks,
-        failedBlocks: finalStats.failedBlocks,
-        successRate:
-          finalStats.totalBlocks > 0
-            ? Math.round(
-                (finalStats.successfulBlocks / finalStats.totalBlocks) * 100,
-              )
-            : 0,
-      },
-      detailedResults: executionDetails,
-    });
+    setExecutionResult({ success });
 
     if (success) {
+      const successRate =
+        finalStats.totalBlocks > 0
+          ? Math.round(
+              (finalStats.successfulBlocks / finalStats.totalBlocks) * 100,
+            )
+          : 0;
+
       updateNotification(notificationId, {
         type: "success",
         message: "CQL Execution Completed",
@@ -729,29 +648,24 @@ const CQLExecutor = ({
               }}
             >
               <span>
-                <Text strong>Total:</Text> {executionStats.totalBlocks}
+                <Text strong>Total:</Text> {finalStats.totalBlocks}
               </span>
               <span style={{ color: "#3f8600" }}>
-                <Text strong>Success:</Text> {executionStats.successfulBlocks}
+                <Text strong>Success:</Text> {finalStats.successfulBlocks}
               </span>
               <span style={{ color: "#cf1322" }}>
-                <Text strong>Failures:</Text> {executionStats.failedBlocks}
+                <Text strong>Failures:</Text> {finalStats.failedBlocks}
               </span>
             </div>
             <div style={{ color: "#52c41a", fontWeight: "bold" }}>
-              Success rate:{" "}
-              {Math.round(
-                (executionStats.successfulBlocks / executionStats.totalBlocks) *
-                  100,
-              )}
-              %
+              Success rate: {successRate}%
             </div>
           </div>
         ),
         duration: 10,
       });
       message.success(
-        `Execution completed: ${executionStats.successfulBlocks}/${executionStats.totalBlocks} commands successful`,
+        `Execution completed: ${finalStats.successfulBlocks}/${finalStats.totalBlocks} commands successful`,
       );
     }
 
@@ -927,7 +841,16 @@ const CQLExecutor = ({
       }
     >
       <Space direction="vertical" style={{ width: "100%" }} size="middle">
-        {/* Upload Section */}
+        {neo4jUnavailable && (
+          <Alert
+            message="Neo4j unavailable"
+            description={`${neo4jUnavailable.message} Try again in a few moments.`}
+            type="warning"
+            showIcon
+            closable
+            onClose={() => setNeo4jUnavailable(null)}
+          />
+        )}
         <div>
           {!fileName ? (
             <Dragger {...draggerProps} style={{ padding: "20px" }}>
@@ -938,41 +861,65 @@ const CQLExecutor = ({
               <p>Supports files of any size with sequential execution</p>
             </Dragger>
           ) : (
-            <Alert
-              message={
-                <Space direction="vertical" style={{ width: "100%" }}>
-                  <Text strong>{fileName}</Text>
-                  <Text type="secondary" style={{ fontSize: "12px" }}>
-                    {cqlBlocks.length} commands detected
-                  </Text>
-                </Space>
-              }
-              type="info"
-              showIcon
-              style={{ marginTop: "8px" }}
-              action={
-                <Space>
-                  <Button
-                    size="small"
-                    icon={<CloseOutlined />}
-                    onClick={clearSelection}
-                    disabled={isExecuting}
-                  >
-                    Clear
-                  </Button>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<PlayCircleOutlined />}
-                    onClick={executeCQL}
-                    loading={isExecuting}
-                    disabled={cqlBlocks.length === 0}
-                  >
-                    Execute
-                  </Button>
-                </Space>
-              }
-            />
+            <>
+              {truncated && (
+                <Alert
+                  message="File larger than the preview limit"
+                  description={
+                    totalBytes
+                      ? `Showing only the first ${(previewBytes / 1e6).toFixed(1)} MB of ${(totalBytes / 1e6).toFixed(1)} MB. The commands below are a valid prefix of the file, not its whole content — batch execution was disabled so that a partial subset is not written to the database.`
+                      : "This file exceeds the preview limit; the commands below are only a prefix of the full content."
+                  }
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: "8px" }}
+                />
+              )}
+              <Alert
+                message={
+                  <Space direction="vertical" style={{ width: "100%" }}>
+                    <Text strong>{fileName}</Text>
+                    <Text type="secondary" style={{ fontSize: "12px" }}>
+                      {cqlBlocks.length} commands detected
+                      {truncated ? " (truncated prefix)" : ""}
+                    </Text>
+                  </Space>
+                }
+                type={truncated ? "warning" : "info"}
+                showIcon
+                style={{ marginTop: "8px" }}
+                action={
+                  <Space>
+                    <Button
+                      size="small"
+                      icon={<CloseOutlined />}
+                      onClick={clearSelection}
+                      disabled={isExecuting}
+                    >
+                      Clear
+                    </Button>
+                    <Tooltip
+                      title={
+                        truncated
+                          ? "Disabled: the file was truncated in the preview. Run the complete file through the pipeline/server."
+                          : ""
+                      }
+                    >
+                      <Button
+                        size="small"
+                        type="primary"
+                        icon={<PlayCircleOutlined />}
+                        onClick={executeCQL}
+                        loading={isExecuting}
+                        disabled={cqlBlocks.length === 0 || truncated}
+                      >
+                        Execute
+                      </Button>
+                    </Tooltip>
+                  </Space>
+                }
+              />
+            </>
           )}
         </div>
 
@@ -980,11 +927,6 @@ const CQLExecutor = ({
           <Alert
             message={
               <Space direction="vertical" style={{ width: "100%" }}>
-                {/* <Text strong>
-                  Aguarde a execução completa dos comandos CQL. Após alimentar o
-                  banco de dados as consultas poderao ser feitas no termianl{" "}
-                  <Tag>Neo4j Visualizer</Tag>
-                </Text> */}
                 <Text>
                   Please wait! The execution of the CQL commands is currently in
                   progress. Once the database has been fully populated, you will
@@ -1123,10 +1065,6 @@ const CQLExecutor = ({
             >
               <List
                 size="small"
-                // dataSource={executionDetails
-                //   .filter((d) => d.status !== "pending")
-                //   // .slice(-10)
-                // }
                 dataSource={executionDetails
                   .slice(
                     Math.max(0, currentIndexRef.current - 50),
@@ -1173,18 +1111,33 @@ const CQLExecutor = ({
         {executionResult && !isExecuting && (
           <div>
             <Title level={4}>Execution Result:</Title>
+            {/* Lê executionStats (estado ao vivo), a mesma fonte do card de
+                retry logo abaixo: antes o Alert lia uma cópia congelada no
+                instante em que a execução terminou, que nunca via os
+                sucessos de retry subsequentes nem, por um bug de closure
+                em finishExecution, os totais corretos da própria execução —
+                Alert e card de retry podiam mostrar números diferentes
+                para o mesmo lote. Uma única fonte elimina o desalinhamento. */}
             <Alert
-              message={`Execution Completed - ${executionResult.stats.successRate}% success rate`}
+              message={`Execution Completed - ${
+                executionStats.totalBlocks > 0
+                  ? Math.round(
+                      (executionStats.successfulBlocks /
+                        executionStats.totalBlocks) *
+                        100,
+                    )
+                  : 0
+              }% success rate`}
               description={
                 <div>
                   <p>
-                    <strong>{executionResult.stats.executedBlocks}</strong> of{" "}
-                    <strong>{executionResult.stats.totalBlocks}</strong>{" "}
-                    commands executed successfully
+                    <strong>{executionStats.successfulBlocks}</strong> of{" "}
+                    <strong>{executionStats.totalBlocks}</strong> commands
+                    executed successfully
                   </p>
                   <p>
-                    <strong>{executionResult.stats.failedBlocks}</strong>{" "}
-                    commands failed
+                    <strong>{executionStats.failedBlocks}</strong> commands
+                    failed
                   </p>
                 </div>
               }

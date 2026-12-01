@@ -13,10 +13,6 @@ import {
   Segmented,
 } from "antd";
 import {
-  CheckCircleOutlined,
-  SyncOutlined,
-  ClockCircleOutlined,
-  CloseCircleOutlined,
   FilterOutlined,
   AppstoreOutlined,
   TableOutlined,
@@ -27,9 +23,12 @@ const { Title, Text } = Typography;
 const { Option } = Select;
 const { Search } = Input;
 
+import { STATUS_MAP, VALID_STATUSES } from "../../constants/executionStatus";
 import ProjectsCardsView from "./projectsCardsView";
 import ProjectsTableView from "./projectsTableView";
 import { useNavigate } from "react-router-dom";
+import { httpPost, wsUrl } from "../../services/http";
+import { fetchProjectsWithStatus } from "../../services/dataServices";
 
 const ProjectGallery = ({ onProjectSelect }) => {
   const [projects, setProjects] = useState([]);
@@ -39,51 +38,38 @@ const ProjectGallery = ({ onProjectSelect }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [viewMode, setViewMode] = useState("table");
+  // Filtro/ordenação de coluna do Table, controlados aqui em vez de deixados
+  // no estado interno do antd — sobrevive tanto ao polling de 30s quanto à
+  // troca entre "Table view"/"Cards view", que desmontam ProjectsTableView.
+  const [tableFilters, setTableFilters] = useState({});
+  const [tableSorter, setTableSorter] = useState({});
 
   const navigate = useNavigate();
 
   const socketsRef = useRef({});
 
-  const API_BASE_URL = "http://localhost:8000";
-  const WS_BASE_URL = "ws://localhost:8000";
-
   const fetchJobsData = useCallback(async (isBackgroundRefresh = false) => {
     if (!isBackgroundRefresh) setIsLoading(true);
     try {
-      const [projectsRes, statusRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/projects`),
-        fetch(`${API_BASE_URL}/projects/status`),
-      ]);
-      if (!projectsRes.ok || !statusRes.ok)
-        throw new Error("Failed to load job data.");
-
-      let projectsData = await projectsRes.json();
-      const statusData = await statusRes.json();
-
+      let projectsData = await fetchProjectsWithStatus();
 
       if (projectsData.length > 0) {
         const projectNames = projectsData.map((p) => p.name);
-        const detailsRes = await fetch(`${API_BASE_URL}/projects/details`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(projectNames),
-        });
-
-        const detailsData = detailsRes.ok ? await detailsRes.json() : {};
+        // Igual ao `detailsRes.ok ? ... : {}` de antes: os detalhes são um
+        // extra (progresso/passo atual) — se essa chamada falhar, o resto da
+        // tabela continua de pé em vez de quebrar a tela inteira.
+        const detailsData = await httpPost("/projects/details", projectNames).catch(
+          () => ({}),
+        );
 
         projectsData = projectsData.map((p) => ({
           ...p,
-          status: statusData[p.name] || "idle",
           details: detailsData[p.name] || {
-            input_file: "N/A",
-            current_step: "N/A",
+            input_file: null,
+            current_step: null,
+            progress: null,
+            trees_built: 0,
           },
-        }));
-
-        const validStatuses = ["completed", "running", "idle", "failed"];
-        projectsData = projectsData.map(p => ({
-          ...p,
-          status: validStatuses.includes(p.status) ? p.status : "idle"
         }));
       }
 
@@ -109,8 +95,7 @@ const ProjectGallery = ({ onProjectSelect }) => {
         return;
       }
 
-      // console.log(`Conectando ao WebSocket para o projeto: ${projectName}`);
-      const socket = new WebSocket(`${WS_BASE_URL}/ws/progress/${projectName}`);
+      const socket = new WebSocket(wsUrl(`/ws/progress/${projectName}`));
       socketsRef.current[projectName] = socket;
 
       socket.onmessage = (event) => {
@@ -127,7 +112,6 @@ const ProjectGallery = ({ onProjectSelect }) => {
           data.type === "workflow_complete" ||
           data.type === "workflow_failed"
         ) {
-          // console.log(`Workflow para ${projectName} finalizado. Atualizando status.`);
           fetchJobsData();
           setProgressData((prevData) => {
             const newData = { ...prevData };
@@ -136,16 +120,14 @@ const ProjectGallery = ({ onProjectSelect }) => {
           });
           socket.close();
         }
-        // console.log(`progresso do projeto ${projectName} -> ${data.payload.percentage}`);
       };
 
       socket.onclose = () => {
-        // console.log(`WebSocket para ${projectName} desconectado.`);
         delete socketsRef.current[projectName];
       };
 
       socket.onerror = (err) => {
-        console.error(`Erro no WebSocket para ${projectName}:`, err);
+        console.error(`WebSocket error for ${projectName}:`, err);
         socket.close();
       };
     };
@@ -157,7 +139,6 @@ const ProjectGallery = ({ onProjectSelect }) => {
     });
 
     return () => {
-      // console.log("Desmontando ProjectGallery, fechando todos os WebSockets.");
       Object.values(socketsRef.current).forEach((socket) => {
         if (socket.readyState === 1) {
           socket.close();
@@ -169,32 +150,24 @@ const ProjectGallery = ({ onProjectSelect }) => {
 
   useEffect(() => {
     const intervalId = setInterval(() => {
-      // console.log("Atualizando status dos jobs...");
-      fetchJobsData();
-    }, 8000);
+      // isBackgroundRefresh=true: sem isso, isLoading vira true a cada 30s e
+      // a tabela é substituída por um spinner — desmonta o Table do antd, que
+      // perde o estado interno de filtro/ordenação de coluna a cada ciclo.
+      fetchJobsData(true);
+    }, 30000);
 
     return () => clearInterval(intervalId);
   }, [fetchJobsData]);
 
-  const statusMap = {
-    completed: {
-      color: "green",
-      icon: <CheckCircleOutlined />,
-      text: "Completed",
-    },
-    running: {
-      color: "blue",
-      icon: <SyncOutlined spin />,
-      text: "In Progress",
-    },
-    idle: { color: "gold", icon: <ClockCircleOutlined />, text: "Waiting" },
-    failed: { color: "red", icon: <CloseCircleOutlined />, text: "Failure" },
-  };
+  const statusMap = STATUS_MAP;
 
   const filteredProjects = projects
     .map((p) => ({
       ...p,
-      progress: progressData[p.name] || 0,
+      // Durante a execução o WebSocket manda o percentual; fora dela, vale o
+      // que o backend calculou — que é `null` quando indeterminado. `|| 0`
+      // aqui transformava "não sei" em "0%", que era metade de D22.
+      progress: progressData[p.name] ?? p.details?.progress ?? null,
     }))
     .filter(
       (p) =>
@@ -224,10 +197,11 @@ const ProjectGallery = ({ onProjectSelect }) => {
                   onChange={(value) => setStatusFilter(value)}
                 >
                   <Option value="all">All</Option>
-                  <Option value="running">In Progress</Option>
-                  <Option value="completed">Completed</Option>
-                  <Option value="idle">Waiting..</Option>
-                  <Option value="failed">Failure</Option>
+                  {VALID_STATUSES.map((estado) => (
+                    <Option key={estado} value={estado}>
+                      {STATUS_MAP[estado].text}
+                    </Option>
+                  ))}
                 </Select>
               </Space>
             </Col>
@@ -268,7 +242,7 @@ const ProjectGallery = ({ onProjectSelect }) => {
         </div>
       )}
       {error && (
-        <Alert message="Erro" description={error} type="error" showIcon />
+        <Alert message="Error" description={error} type="error" showIcon />
       )}
       {!isLoading &&
         !error &&
@@ -285,6 +259,13 @@ const ProjectGallery = ({ onProjectSelect }) => {
             statusMap={statusMap}
             onProjectSelect={onProjectSelect}
             progressData={progressData}
+            onRefresh={fetchJobsData}
+            columnFilters={tableFilters}
+            columnSorter={tableSorter}
+            onColumnStateChange={(filters, sorter) => {
+              setTableFilters(filters);
+              setTableSorter(sorter);
+            }}
           />
         ))}
     </div>

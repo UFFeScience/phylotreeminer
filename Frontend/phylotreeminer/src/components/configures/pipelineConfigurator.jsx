@@ -21,6 +21,7 @@ import {
   Modal,
   Slider,
   Space,
+  Collapse,
 } from "antd";
 import {
   SettingOutlined,
@@ -35,6 +36,11 @@ import {
   UpCircleOutlined,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
+import AlignerSelect from "./AlignerSelect";
+import { montarPayloadDoPipeline, serializarConfiguracao } from "./montarPayloadDoPipeline";
+import CampoGrupoExternoDoRelogio from "./CampoGrupoExternoDoRelogio";
+import { lerGrupoExterno } from "../analysis/datacaoDeDivergencia";
+import { httpGet, httpPost } from "../../services/http";
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -73,14 +79,9 @@ const PipelineConfigurator = () => {
   const [ncbiForm] = Form.useForm();
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  const API_BASE_URL = "http://localhost:8000";
-
   const fetchFoldersData = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/dataFolders`);
-      if (!response.ok) throw new Error("Falha ao carregar dados.");
-
-      const json = await response.json();
+      const json = await httpGet("/dataFolders");
       const folders = Array.isArray(json) ? json : [];
       setDataFolders(
         folders.map((folder) => ({
@@ -95,8 +96,7 @@ const PipelineConfigurator = () => {
 
   const fetchNcbiEmail = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/ncbi/email`);
-      const data = await response.json();
+      const data = await httpGet("/api/ncbi/email");
       setNcbiEmail(data.email);
     } catch (error) {
       console.error("Error loading NCBI email:", error);
@@ -114,40 +114,36 @@ const PipelineConfigurator = () => {
     });
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/ncbi/search-species`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, retmax: 10 }),
+      const data = await httpPost("/api/ncbi/search-species", {
+        query,
+        retmax: 10,
       });
 
-      const data = await response.json();
-
-      if (data.success) {
-        if (data.species.length > 0) {
-          setSearchResults(data.species);
-          messageInfo.success({
-            content: `Found ${data.species.length} species.`,
-            key,
-            duration: 3,
-          });
-        } else {
-          messageInfo.info({
-            content: "No species found with that query.",
-            key,
-            duration: 3,
-          });
-          setSearchResults([]);
-        }
-      } else {
-        messageInfo.error({
-          content: "An error occurred while searching for species.",
+      if (data.species.length > 0) {
+        setSearchResults(data.species);
+        messageInfo.success({
+          content: `Found ${data.species.length} species.`,
           key,
-          duration: 5,
+          duration: 3,
         });
+      } else {
+        messageInfo.info({
+          content: "No species found with that query.",
+          key,
+          duration: 3,
+        });
+        setSearchResults([]);
       }
     } catch (error) {
+      // `httpPost` lança em qualquer resposta não-2xx — o backend só devolve
+      // `success: true`, então `data.success` nunca chega falso aqui; o erro
+      // do backend (ex. HTTPException 500) cai neste catch, não no `else`
+      // que existia antes. `isNetworkError` distingue "não deu para contatar
+      // o backend" de "backend respondeu com erro" (ver projectsTableView.jsx).
       messageInfo.error({
-        content: `Connection error: ${error.message}`,
+        content: error.isNetworkError
+          ? `Connection error: ${error.message}`
+          : `An error occurred while searching for species: ${error.detail || error.message}`,
         key,
         duration: 5,
       });
@@ -186,57 +182,50 @@ const PipelineConfigurator = () => {
         }
       });
 
-      const response = await fetch(`${API_BASE_URL}/api/ncbi/download`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+      const data = await httpPost("/api/ncbi/download", payload);
+
+      console.log(data);
+      messageInfo.success({
+        content: (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "4px",
+              textAlign: "left",
+            }}
+          >
+            <span style={{ fontWeight: "bold", fontSize: "1.1em" }}>
+              Download Successful!
+            </span>
+            <span>
+              <strong>Species:</strong> {data.data?.species}
+            </span>
+            <span>
+              <strong>Sequences Processed:</strong> {data.data.count}
+            </span>
+            <span>
+              <strong>Saved to Folder:</strong> {data.data?.species}
+            </span>
+          </div>
+        ),
+        key: "ncbi-download",
+        duration: 5,
       });
 
-      const data = await response.json();
-
-      if (data.success) {
-        console.log(data);
-        messageInfo.success({
-          content: (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "4px",
-                textAlign: "left",
-              }}
-            >
-              <span style={{ fontWeight: "bold", fontSize: "1.1em" }}>
-                Download Successful!
-              </span>
-              <span>
-                <strong>Species:</strong> {data.data?.species}
-              </span>
-              <span>
-                <strong>Sequences Processed:</strong> {data.data.count}
-              </span>
-              <span>
-                <strong>Saved to Folder:</strong> {data.data?.species}
-              </span>
-            </div>
-          ),
-          key: "ncbi-download",
-          duration: 5,
-        });
-
-        setNcbiModalVisible(false);
-        ncbiForm.resetFields();
-        fetchFoldersData();
-      } else {
-        messageInfo.error({
-          content: `Download Failed: ${data?.detail}`,
-          key: "ncbi-download",
-          duration: 5,
-        });
-      }
+      setNcbiModalVisible(false);
+      ncbiForm.resetFields();
+      fetchFoldersData();
     } catch (error) {
+      // `httpPost` lança em qualquer resposta não-2xx — o backend levanta
+      // HTTPException(400, detail=...) na falha, então isto já não é o
+      // `else` de `data.success` (dead code depois da migração para
+      // `http.js`). `isNetworkError` distingue "não deu para contatar o
+      // backend" de "backend respondeu com erro" (ver projectsTableView.jsx).
       messageInfo.error({
-        content: `Connection Error: ${error?.message}`,
+        content: error.isNetworkError
+          ? `Connection Error: ${error.message}`
+          : `Download Failed: ${error.detail || error.message}`,
         key: "ncbi-download",
         duration: 5,
       });
@@ -317,7 +306,9 @@ const PipelineConfigurator = () => {
             input_format: values.trees?.output_format || "nexus",
           },
           trees: {
-            mode: values.trees?.mode === "auto" || values.trees?.mode === "advanced"
+            // D18: "basic" é o valor novo (Radio abaixo); "auto" só chega
+            // aqui se um formulário/estado antigo ainda carregar esse valor.
+            mode: ["basic", "auto", "advanced"].includes(values.trees?.mode)
               ? values.trees?.mode
               : values.trees?.construct_method,
             ignore_mode: ignoreMode || [], 
@@ -326,20 +317,47 @@ const PipelineConfigurator = () => {
             alignment_method: values.trees?.alignment_method || "mafft",
             input_format: values.trees?.input_format || "nexus",
             output_format: values.trees?.output_format || "nexus",
+            run_molecular_clock: values.trees?.run_molecular_clock === true,
+            // Só no modo avançado: é o único em que a CLI consome `aligners`
+            // e a semente/threads do RAxML-NG.
+            ...(values.trees?.mode === "advanced"
+              ? {
+                  aligners: values.trees?.aligners,
+                  random_seed: values.trees?.random_seed,
+                  raxml_threads: values.trees?.raxml_threads,
+                  on_method_failure: values.trees?.on_method_failure,
+                }
+              : {}),
           },
           subtree_mining: values.subtree_mining,
         };
+
+        // E12.12: grupo externo da datação, só com o relógio ligado. Vazio é
+        // permitido (pode ser declarado depois em Deep Analysis), mas avisado
+        // aqui, onde o usuário configurou — o backend não data sem ele.
+        if (finalConfig.trees.run_molecular_clock) {
+          const grupoExterno = lerGrupoExterno(
+            values.trees?.molecular_clock_outgroup
+          );
+          if (grupoExterno.length > 0) {
+            finalConfig.trees.molecular_clock_outgroup = grupoExterno;
+          } else {
+            messageInfo.warning(
+              "Molecular clock is on but no outgroup was declared: the dating step will not run until you declare one (later, in Deep Analysis)."
+            );
+          }
+        }
 
         finalConfig.subtrees.input_format = finalConfig.trees.output_format;
 
         setPipelineData((prev) => ({ ...prev, config: finalConfig }));
         setCurrent(current + 1);
       } catch (errorInfo) {
-        console.log("Falha na validação:", errorInfo);
+        console.log("Validation failed:", errorInfo);
       }
     } else if (current === 1) {
       if (!pipelineData.dataset) {
-        messageInfo.error("Por favor, selecione ou envie um arquivo de dataset.");
+        messageInfo.error("Please select or upload a dataset file.");
         return;
       }
       setCurrent(current + 1);
@@ -349,38 +367,34 @@ const PipelineConfigurator = () => {
   const handlePrev = () => setCurrent(current - 1);
 
   const handleStartWorkflow = async (projectName) => {
-    const finalPayload = convertToFinalFormat(pipelineData);
+    const finalPayload = montarPayloadDoPipeline(pipelineData);
 
-    // console.log(`Iniciando Workflow para o projeto '${projectName}' com os seguintes dados:`, JSON.stringify(finalPayload, null, 2));
     try {
-      const response = await fetch(
-        `http://localhost:8000/projects/${projectName}/run`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ configs: finalPayload }),
-        }
-      );
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.detail || `Erro do servidor: ${response.status}`
-        );
-      }
+      await httpPost(`/projects/${projectName}/run`, {
+        configs: finalPayload,
+      });
 
       messageInfo.success(
-        "Workflow iniciado! Acompanhe o progresso na página de projetos."
+        "Workflow started! Follow its progress on the Projects page."
       );
       navigate("/projects");
     } catch (error) {
-      console.error("Falha ao iniciar o workflow:", error);
+      console.error("Failed to start the workflow:", error);
       messageInfo.error(
-        `Não foi possível iniciar o workflow: ${error.message}`
+        `Could not start the workflow: ${error.message}`
       );
     }
+  };
+
+  const handleDownloadConfig = () => {
+    const payload = montarPayloadDoPipeline(pipelineData);
+    const blob = new Blob([serializarConfiguracao(payload)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${payload.project_name}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleUploadData = async (values) => {
@@ -394,84 +408,18 @@ const PipelineConfigurator = () => {
     });
 
     try {
-      const response = await fetch(`${API_BASE_URL}/upload-data`, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        throw new Error("Falha no upload");
-      }
-
-      const result = await response.json();
+      const result = await httpPost("/upload-data", formData);
       messageInfo.success(
-        `Upload realizado! ${result.total_sequences} sequências processadas.`
+        `Upload complete! ${result.total_sequences} sequences processed.`
       );
       setUploadModalVisible(false);
       uploadForm.resetFields();
       fetchFoldersData();
     } catch (error) {
-      messageInfo.error("Erro no upload: " + error.message);
+      messageInfo.error("Upload failed: " + error.message);
     } finally {
       setUploading(false);
     }
-  };
-
-  const convertToFinalFormat = (pipelineData) => {
-    const { config = {}, dataset = {} } = pipelineData || {};
-    const {
-      general = {},
-      trees = {},
-      subtrees = {},
-      subtree_mining = {},
-    } = config;
-
-    const projectName = general.project_name || "default_project";
-    const outputPath = `./projects/#/out`;
-
-    const ignoreMode = trees.ignore_mode || [];
-
-    const finalFormat = {
-      log_file: true,
-      project_name: projectName,
-      output_log: outputPath,
-
-      tree_config: {
-        mode: trees.mode === "auto" ? "auto" : trees.mode,
-        ignore_mode: ignoreMode,
-        construct_tree_method:
-          trees.mode === "manual" ? trees.algorithm_reconstruct : "nj",
-        align_method:
-          trees.mode === "manual" ? trees.alignment_method : "mafft",
-        num_threads: trees.num_threads || 1,
-        input_path: `./data/${dataset.name || "unknown_dataset.fasta"}`,
-        output_path: `${outputPath}/Trees`,
-        output_format: trees.output_format || "nexus",
-      },
-
-      subtree_config: {
-        construct_tree_method: subtrees.method || "parsimony",
-        input_path: `${outputPath}/Trees`,
-        output_path: `${outputPath}/Subtrees`,
-        input_format: subtrees.input_format || "nexus",
-        output_format: subtrees.output_format || "nexus",
-        resume_infos: subtrees.resume_infos || false,
-        save_metadata: subtrees.save_metadata || false,
-        subtree_miner: subtrees.subtree_miner || false,
-      },
-    };
-
-    if (finalFormat.subtree_config.subtree_miner === true) {
-      finalFormat.subtree_config.subtree_miner_configs = {
-        mode: subtree_mining.mode ?? "OFST",
-        save_fpmax: subtree_mining.save_fpmax ?? false,
-        output_path: `${outputPath}`,
-
-        support_fpmax: subtree_mining.support_fpmax ?? "auto",
-      };
-    }
-
-    return finalFormat;
   };
 
   const renderConfigValue = (value) => {
@@ -514,7 +462,9 @@ const PipelineConfigurator = () => {
         >
           {formattedDatas.map((item) => (
             <Descriptions.Item key={item.key} label={item.label}>
-              {Array.isArray(item.children) ? (
+              {Array.isArray(item.children) && item.children.length === 0 && item.label === "ignore_mode" ? (
+                "none — every method of the chosen mode will run"
+              ) : Array.isArray(item.children) ? (
                 <div>
                   {item.children.map((child, idx) => (
                     <div key={idx} style={{ marginBottom: "2px" }}>
@@ -555,7 +505,7 @@ const PipelineConfigurator = () => {
     {
       title: "Tree Building Settings",
       description:
-        "In this section, you define how the main phylogenetic trees will be generated. Choose between automatic mode to test various combinations or manual mode for greater control.",
+        "In this section, you define how the main phylogenetic trees will be generated. Choose Basic for distance and parsimony only, Advanced to run every available method, or Manual for a single method with full control.",
       target: () => ref2.current,
     },
     {
@@ -608,7 +558,7 @@ const PipelineConfigurator = () => {
                     },
                   ]}
                 >
-                  <Input placeholder="Ex: Analise_Zika_Global" />
+                  <Input placeholder="e.g., Zika_global_analysis" />
                 </Form.Item>
               </span>
             </Col>
@@ -634,13 +584,18 @@ const PipelineConfigurator = () => {
                 initialValue="advanced"
                 tooltip={
                   <p>
+                    <b>Basic</b>: Distance (NJ/UPGMA) and parsimony only — no IQ-TREE, FastTree, RAxML-NG or MrBayes. <br/><br/>
                     <b>Advanced</b>: Combination of all available methods for constructing trees. <br/><br/>
-                    <b>Manual</b>: Manually select a single method. 
+                    <b>Manual</b>: Manually select a single method.
                   </p>
                 }
               >
+                {/* D18 — "auto" mentia sobre o que o modo faz (só distância e
+                    parcimônia, nunca os métodos avançados). "basic" é o valor
+                    novo, honesto; o backend/pipeline aceitam "auto" como alias
+                    legado só para projetos já em disco, não para escolha nova. */}
                 <Radio.Group>
-                  <Radio value="auto">Only distance and parsimony methods   </Radio>
+                  <Radio value="basic">Basic (only distance and parsimony methods)</Radio>
                   <Radio value="manual">Manual</Radio>
                   <Radio value="advanced">Advanced (all combinations)</Radio>
                 </Radio.Group>
@@ -652,12 +607,19 @@ const PipelineConfigurator = () => {
               <Form.Item
                 name={["trees", "ignore_mode"]}
                 label="Ignore Methods (Optional)"
-                tooltip="Select multiple methods to ignore in auto/advanced modes"
+                tooltip="Methods left out of this run. Default: MrBayes and parsimony (the configuration used in the reference analysis)."
+                initialValue={["mrbayes", "parsimony"]}
               >
+                {/* C-01: não pode haver `defaultValue` aqui. Dentro de um
+                    `Form.Item` com `name`, o valor mostrado vem do estado do
+                    formulário; um `defaultValue` pintava três chips que o
+                    formulário não tinha, e a revisão (passo 3) e o payload
+                    saíam com `ignore_mode` vazio. O padrão (MrBayes e
+                    parsimônia fora) é o da análise de referência e vem do
+                    `initialValue` do Form.Item, que é o que o payload lê. */}
                 <Select
                   mode="multiple" 
                   placeholder="Select methods to ignore"
-                  defaultValue={['parsimony', 'mrbayes','raxml']}
                   allowClear
                 >
                   <Option value="distance">Distance</Option>
@@ -666,7 +628,7 @@ const PipelineConfigurator = () => {
                   <Option value="fasttree">FastTree</Option>
                   <Option value="raxml">RAxML</Option>
                   <Option value="mrbayes">MrBayes</Option>
-                  <Option value="none" tooltip='aaaaaa'>None</Option>
+                  <Option value="none">None</Option>
                 </Select>
               </Form.Item>
             </Col>
@@ -685,7 +647,121 @@ const PipelineConfigurator = () => {
                 />
               </Form.Item>
             </Col>
+            {/* E12.12 — primeiro parâmetro pós-M7 com controle nesta tela
+                (model_selection/mrbayes_* ainda só existem via JSON). */}
+            <Col span={6}>
+              <Form.Item
+                name={["trees", "run_molecular_clock"]}
+                label="Molecular clock (optional)"
+                valuePropName="checked"
+                initialValue={false}
+                tooltip={
+                  <p>
+                    Light molecular clock: after the trees are inferred, LSD2
+                    dates the ML tree from the sequences&apos; collection dates.
+                    Post-processing only, not BEAST2. <br />
+                    <br />
+                    The result is a point estimate conditional on the topology,
+                    branch lengths, tip dates and a strict clock, not a Bayesian
+                    posterior. Projects without enough collection dates, or with
+                    a non-monophyletic outgroup, report the reason instead of a
+                    date.
+                    {treeMode === "basic" && (
+                      <>
+                        <br />
+                        <br />
+                        Unavailable in Basic mode: it builds only
+                        distance/parsimony trees, and dating needs an ML tree
+                        (IQ-TREE, RAxML-NG or FastTree).
+                      </>
+                    )}
+                  </p>
+                }
+              >
+                <Checkbox disabled={treeMode === "basic"}>
+                  Estimate divergence dates (LSD2)
+                </Checkbox>
+              </Form.Item>
+            </Col>
           </Row>
+
+          <Row gutter={24}>
+            <Col span={12}>
+              <CampoGrupoExternoDoRelogio />
+            </Col>
+          </Row>
+
+          {treeMode === "advanced" && (
+            <>
+              <Row gutter={24}>
+                <Col span={12}>
+                  <Form.Item
+                    name={["trees", "aligners"]}
+                    label="Alignment strategies"
+                    initialValue={["mafft", "mafft_iterative"]}
+                    tooltip="Each strategy builds its own alignment and its own set of trees. The first one is also sent as the main alignment method."
+                    rules={[{ required: true, message: "Choose at least one strategy" }]}
+                  >
+                    <AlignerSelect multiple datasetPath={pipelineData?.dataset?.name} />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    name={["trees", "on_method_failure"]}
+                    label="If a method cannot be computed"
+                    initialValue="fail"
+                    tooltip="What the run does when one inference method fails for a dataset (for example, a method that cannot handle the input)."
+                  >
+                    <Select
+                      options={[
+                        { value: "fail", label: "Stop the run (default)" },
+                        {
+                          value: "continue",
+                          label: "Record the reason and continue with the other methods",
+                        },
+                      ]}
+                    />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Collapse
+                ghost
+                items={[
+                  {
+                    key: "reproducibility",
+                    label: "Reproducibility (advanced)",
+                    // forceRender: painel fechado não monta os campos, e sem
+                    // eles o formulário não entrega o valor inicial.
+                    forceRender: true,
+                    children: (
+                      <Row gutter={24}>
+                        <Col span={6}>
+                          <Form.Item
+                            name={["trees", "random_seed"]}
+                            label="Random seed"
+                            initialValue={12345}
+                            tooltip="Seed given to the tree inferers; the value is recorded in the run manifest."
+                          >
+                            <InputNumber min={0} step={1} style={{ width: "100%" }} />
+                          </Form.Item>
+                        </Col>
+                        <Col span={6}>
+                          <Form.Item
+                            name={["trees", "raxml_threads"]}
+                            label="RAxML-NG threads"
+                            initialValue={4}
+                            tooltip="Threads for RAxML-NG; the value is recorded in the run manifest."
+                          >
+                            <InputNumber min={1} max={64} step={1} style={{ width: "100%" }} />
+                          </Form.Item>
+                        </Col>
+                      </Row>
+                    ),
+                  },
+                ]}
+              />
+            </>
+          )}
 
           {treeMode === "manual" && (
             <Row gutter={24}>
@@ -717,12 +793,14 @@ const PipelineConfigurator = () => {
                 <Form.Item
                   name={["trees", "alignment_method"]}
                   label="Alignment Method"
-                  initialValue="MAFFT"
+                  initialValue="mafft"
                 >
-                  <Select>
-                    <Option value="mafft">MAFFT</Option>
-                    <Option value="clustalw">ClustalW</Option>
-                  </Select>
+                  {/* Antes eram duas opções fixas, e uma delas — `clustalw` —
+                      não é implementada pelo pipeline: escolhê-la fazia a
+                      execução falhar. O seletor agora lê a biblioteca do
+                      backend e avisa quando o alinhador pode não concluir
+                      neste conjunto, sem bloquear a escolha. */}
+                  <AlignerSelect datasetPath={pipelineData?.dataset?.name} />
                 </Form.Item>
               </Col>
               <Col span={6}>
@@ -749,14 +827,6 @@ const PipelineConfigurator = () => {
                   </Select>
                 </Form.Item>
               </Col>
-              {/* <Col span={6}>
-                            <Form.Item name={['trees', 'construct_mode']} label="Construction Mode" initialValue="distance">
-                                <Select>
-                                    <Option value="distance">Distance Matrix only</Option>
-                                    <Option value="parsimony">Parsimony only</Option>
-                                </Select>
-                            </Form.Item>
-                            </Col> */}
             </Row>
           )}
 
@@ -797,15 +867,6 @@ const PipelineConfigurator = () => {
           </Row>
 
           <Row gutter={{ xs: 8, sm: 16, md: 24, lg: 32 }}>
-            {/* <Col span={8}>
-              <Form.Item
-                name={["subtrees", "resume_infos"]}
-                valuePropName="checked"
-                initialValue={false}
-              >
-                <Checkbox> Save Subtree Metadata</Checkbox>
-              </Form.Item>
-            </Col> */}
             <Col span={8}>
               <Form.Item
                 name={["subtrees", "save_metadata"]}
@@ -833,16 +894,6 @@ const PipelineConfigurator = () => {
               </Divider>
 
               <Row gutter={{ xs: 8, sm: 16, md: 24, lg: 32 }}>
-                {/* <Col span={8}>
-                                        <Form.Item name={['subtree_mining', 'mode']} label="Modo de Mineração" initialValue="distance">
-                                            <Select>
-                                                <Option value="OFST">OFST (Only of the Same Tree)</Option>
-                                                <Option value="distance">Distância</Option>
-                                                <Option value="parsimony">Parsimônia</Option>
-                                            </Select>
-                                        </Form.Item>
-
-                                    </Col> */}
                 <Col span={8}>
                   <Form.Item
                     name={["subtree_mining", "save_fpmax"]}
@@ -850,7 +901,7 @@ const PipelineConfigurator = () => {
                     valuePropName="checked"
                     initialValue={true}
                   >
-                    <Checkbox onChange={{}}> Save FPMAX Results</Checkbox>
+                    <Checkbox> Save FPMAX Results</Checkbox>
                   </Form.Item>
                 </Col>
                 <Col span={8}>
@@ -860,7 +911,7 @@ const PipelineConfigurator = () => {
                     initialValue="auto"
                   >
                     <Radio.Group>
-                      <Radio value="auto">Automatic (0.1 a 1.0)</Radio>
+                      <Radio value="auto">Automatic (0.1 to 1.0)</Radio>
                       <Radio value="manual">Manual</Radio>
                     </Radio.Group>
                   </Form.Item>
@@ -986,7 +1037,6 @@ const PipelineConfigurator = () => {
                     fetchNcbiEmail();
                   }}
                   style={{ marginBottom: 16, marginLeft: 8 }}
-                  // disabled
                 >
                   Search NCBI (Beta Testing)
                 </Button>
@@ -1067,14 +1117,19 @@ const PipelineConfigurator = () => {
                         onChange={(e) => setNcbiEmail(e.target.value)}
                         onBlur={async () => {
                           try {
-                            await fetch(`${API_BASE_URL}/api/ncbi/set-email`, {
-                              method: "POST",
-                              headers: {
-                                "Content-Type":
-                                  "application/x-www-form-urlencoded",
+                            // Corpo form-urlencoded, não JSON — `httpPost`
+                            // só serializa em JSON quando o corpo não é
+                            // string nem FormData (ver services/http.js).
+                            await httpPost(
+                              "/api/ncbi/set-email",
+                              `email=${encodeURIComponent(ncbiEmail)}`,
+                              {
+                                headers: {
+                                  "Content-Type":
+                                    "application/x-www-form-urlencoded",
+                                },
                               },
-                              body: `email=${encodeURIComponent(ncbiEmail)}`,
-                            });
+                            );
                             messageInfo.success("Email updated!");
                           } catch (error) {
                             messageInfo.error("Error updating email.");
@@ -1223,6 +1278,19 @@ const PipelineConfigurator = () => {
                 </Descriptions.Item>
               ))}
             </Descriptions>
+          )}
+          {pipelineData.config && pipelineData.dataset && (
+            <div style={{ marginTop: 24 }}>
+              <Button icon={<DownloadOutlined />} onClick={handleDownloadConfig}>
+                Download config (JSON)
+              </Button>
+              <div style={{ marginTop: 8 }}>
+                <Typography.Text type="secondary">
+                  The same configuration runs from the command line:{" "}
+                  <code>python workflow.py -p &lt;file&gt;</code> (run it from the BioComp_UFF directory)
+                </Typography.Text>
+              </div>
+            </div>
           )}
           {pipelineData.dataset && (
             <Descriptions

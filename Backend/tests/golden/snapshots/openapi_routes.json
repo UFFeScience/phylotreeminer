@@ -1,0 +1,390 @@
+{
+  "http_routes": [
+    {
+      "method": "DELETE",
+      "operation_id": "delete_project_projects__project_name__delete",
+      "path": "/projects/{project_name}",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "analyze_tree_patterns_api_tree_pattern_analysis__project_name__get",
+      "path": "/api/tree/pattern-analysis/{project_name}",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "browse_path_browse_get",
+      "path": "/browse",
+      "tags": [
+        "input-data"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "can_rerun_project_projects__project_name__can_rerun_get",
+      "path": "/projects/{project_name}/can-rerun",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "generate_tree_plot_api_gen_plot__project_name__get",
+      "path": "/api/gen_plot/{project_name}",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_batch_status_api_cql_batch_batch_status__project_name__get",
+      "path": "/api/cql-batch/batch-status/{project_name}",
+      "tags": [
+        "CQL Batch"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_branch_support_api_tree__project_name__branch_support_get",
+      "path": "/api/tree/{project_name}/branch-support",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_connection_status_api_neo4j_status_get",
+      "path": "/api/neo4j/status",
+      "tags": [
+        "Neo4j"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_data_folders_dataFolders_get",
+      "path": "/dataFolders",
+      "tags": [
+        "input-data"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_divergence_dates_api_tree__project_name__divergence_dates_get",
+      "path": "/api/tree/{project_name}/divergence-dates",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_file_content_file_get",
+      "path": "/file",
+      "tags": [
+        "input-data"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_methodological_support_api_tree__project_name__methodological_support_get",
+      "path": "/api/tree/{project_name}/methodological-support",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_ncbi_email_api_ncbi_email_get",
+      "path": "/api/ncbi/email",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_node_details_api_tree__project_name__node__node_id__get",
+      "path": "/api/tree/{project_name}/node/{node_id}",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_paginated_json_api_file_paginated_get",
+      "path": "/api/file/paginated",
+      "tags": [
+        "input-data"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_predefined_queries_api_neo4j_predefined_queries_get",
+      "path": "/api/neo4j/predefined-queries",
+      "tags": [
+        "Neo4j"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_projects_projects_get",
+      "path": "/projects",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_projects_status_projects_status_get",
+      "path": "/projects/status",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_tree_insights_api_tree__project_name__insights_get",
+      "path": "/api/tree/{project_name}/insights",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_tree_metadata_api_tree_metadata__project_name__get",
+      "path": "/api/tree/metadata/{project_name}",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "get_uploaded_data_uploaded_data_get",
+      "path": "/uploaded-data",
+      "tags": [
+        "input-data"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "inputs_data_path_inputs_data_get",
+      "path": "/inputs_data",
+      "tags": [
+        "input-data"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "listar_alinhadores_api_aligners_get",
+      "path": "/api/aligners",
+      "tags": [
+        "aligners"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "search_tree_nodes_api_tree__project_name__search_nodes_get",
+      "path": "/api/tree/{project_name}/search-nodes",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "system_health_api_system_health_get",
+      "path": "/api/system/health",
+      "tags": [
+        "system"
+      ]
+    },
+    {
+      "method": "GET",
+      "operation_id": "viabilidade_de_alinhadores_api_aligners_viability_get",
+      "path": "/api/aligners/viability",
+      "tags": [
+        "aligners"
+      ]
+    },
+    {
+      "method": "HEAD",
+      "operation_id": "read_root_head__head",
+      "path": "/",
+      "tags": [
+        "system"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "cancel_batch_api_cql_batch_cancel_batch__project_name__post",
+      "path": "/api/cql-batch/cancel-batch/{project_name}",
+      "tags": [
+        "CQL Batch"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "compare_trees_api_tree_compare_post",
+      "path": "/api/tree/compare",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "execute_batch_cql_api_cql_execute_batch_post",
+      "path": "/api/cql/execute-batch",
+      "tags": [
+        "cql"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "execute_cql_api_cql_execute_post",
+      "path": "/api/cql/execute",
+      "tags": [
+        "cql"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "execute_cql_batch_api_cql_batch_execute_batch_post",
+      "path": "/api/cql-batch/execute-batch",
+      "tags": [
+        "CQL Batch"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "execute_cypher_query_api_neo4j_query_post",
+      "path": "/api/neo4j/query",
+      "tags": [
+        "Neo4j"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "get_graph_data_api_neo4j_graph_post",
+      "path": "/api/neo4j/graph",
+      "tags": [
+        "Neo4j"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "get_ncbi_info_api_ncbi_info_post",
+      "path": "/api/ncbi/info",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "get_owid_metadata_api_owid_metadata__post",
+      "path": "/api/owid/metadata/",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "get_projects_details_projects_details_post",
+      "path": "/projects/details",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "ncbi_download_by_accessions_api_ncbi_download_accessions_post",
+      "path": "/api/ncbi/download-accessions",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "ncbi_download_sequences_api_ncbi_download_post",
+      "path": "/api/ncbi/download",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "ncbi_search_species_api_ncbi_search_species_post",
+      "path": "/api/ncbi/search-species",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "rerun_workflow_projects__project_name__rerun_post",
+      "path": "/projects/{project_name}/rerun",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "run_blast_api_ncbi_blast__project_name__post",
+      "path": "/api/ncbi/blast/{project_name}",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "run_molecular_clock_api_tree__project_name__molecular_clock_run_post",
+      "path": "/api/tree/{project_name}/molecular-clock/run",
+      "tags": [
+        "tree"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "run_workflow_projects__project_name__run_post",
+      "path": "/projects/{project_name}/run",
+      "tags": [
+        "execution"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "set_connection_api_neo4j_connect_post",
+      "path": "/api/neo4j/connect",
+      "tags": [
+        "Neo4j"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "set_ncbi_email_api_ncbi_set_email_post",
+      "path": "/api/ncbi/set-email",
+      "tags": [
+        "NCBI"
+      ]
+    },
+    {
+      "method": "POST",
+      "operation_id": "upload_data_upload_data_post",
+      "path": "/upload-data",
+      "tags": [
+        "input-data"
+      ]
+    }
+  ],
+  "websocket_routes": [
+    {
+      "name": "websocket_performance_endpoint",
+      "path": "/ws/system-performance"
+    },
+    {
+      "name": "websocket_progress_endpoint",
+      "path": "/ws/progress/{project_name}"
+    }
+  ]
+}

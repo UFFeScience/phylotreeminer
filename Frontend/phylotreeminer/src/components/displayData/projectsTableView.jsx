@@ -8,6 +8,7 @@ import {
   Progress,
   Dropdown,
   Menu,
+  Modal,
   Empty,
   Tooltip,
   message,
@@ -15,13 +16,17 @@ import {
 
 import {
   MoreOutlined,
-  LoadingOutlined,
   FileOutlined,
   PlayCircleOutlined,
   DeleteOutlined,
+  AuditOutlined,
+  ExclamationCircleFilled,
 } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
-import { width } from "@mui/system";
+import { formatarDuracao } from "../../constants/executionStatus";
+import { abreviarNome } from "../../utils/abreviarNome";
+import { httpGet, httpPost, httpDelete } from "../../services/http";
+import { formatarDataHora } from "../../utils/formatarData";
 
 const { Text } = Typography;
 
@@ -30,8 +35,13 @@ const ProjectsTableView = ({
   statusMap,
   onProjectSelect,
   progressData = {},
+  onRefresh,
+  columnFilters = {},
+  columnSorter = {},
+  onColumnStateChange,
 }) => {
   const [rerunLoading, setRerunLoading] = useState({});
+  const [deleteLoading, setDeleteLoading] = useState({});
 
   const navigate = useNavigate();
   if (projects.length === 0) {
@@ -57,38 +67,31 @@ const ProjectsTableView = ({
 
   const handleRerunProject = async (projectName) => {
     try {
-      const checkResponse = await fetch(
-        `http://localhost:8000/projects/${projectName}/can-rerun`,
-      );
-      const checkData = await checkResponse.json();
+      const checkData = await httpGet(`/projects/${projectName}/can-rerun`);
 
       if (!checkData.can_rerun) {
-        message.warning(`Não é possível reexecutar: ${checkData.reason}`);
+        message.warning(`Cannot rerun: ${checkData.reason}`);
         return;
       }
     } catch (error) {
-      message.error("Erro ao verificar projeto");
+      message.error("Could not check the project");
       return;
     }
     setRerunLoading((prev) => ({ ...prev, [projectName]: true }));
 
     try {
-      const response = await fetch(
-        `http://localhost:8000/projects/${projectName}/rerun`,
-        {
-          method: "POST",
-        },
-      );
-
-      if (response.ok) {
-        message.success(`Projeto ${projectName} está sendo reexecutado!`);
-        onRefresh();
-      } else {
-        const errorData = await response.json();
-        message.error(`Erro ao reexecutar: ${errorData.detail}`);
-      }
+      await httpPost(`/projects/${projectName}/rerun`);
+      message.success(`Project ${projectName} is being rerun!`);
+      onRefresh();
     } catch (error) {
-      message.error("Erro de conexão ao reexecutar projeto");
+      // `ApiError.isNetworkError` distingue "não deu para nem contatar o
+      // backend" (mensagem antiga) de "backend respondeu com erro" — mesma
+      // distinção que `catch` vs. `!response.ok` fazia antes.
+      if (error.isNetworkError) {
+        message.error("Connection error while rerunning the project");
+      } else {
+        message.error(`Could not rerun: ${error.detail || error.message}`);
+      }
     } finally {
       setRerunLoading((prev) => ({ ...prev, [projectName]: false }));
     }
@@ -96,64 +99,40 @@ const ProjectsTableView = ({
 
   const handleDeleteProject = (projectName) => {
     Modal.confirm({
-      title: "Confirmar exclusão",
-      content: `Tem certeza que deseja excluir o projeto "${projectName}"? Esta ação não pode ser desfeita.`,
-      okText: "Excluir",
+      title: "Delete project permanently?",
+      icon: <ExclamationCircleFilled style={{ color: "#ff4d4f" }} />,
+      content: (
+        <>
+          <p>
+            This removes <Text strong>"{projectName}"</Text> and everything in{" "}
+            <Text code>out/</Text> — trees, alignments, mined metadata, and
+            the execution manifest.
+          </p>
+          <p>
+            <Text type="danger">This action cannot be undone.</Text>
+          </p>
+        </>
+      ),
+      okText: "Delete",
       okType: "danger",
-      cancelText: "Cancelar",
+      cancelText: "Cancel",
       onOk: async () => {
+        setDeleteLoading((prev) => ({ ...prev, [projectName]: true }));
         try {
-          message.info("Funcionalidade de exclusão em desenvolvimento");
+          await httpDelete(`/projects/${projectName}`);
+          message.success(`Project "${projectName}" deleted.`);
+          onRefresh?.();
         } catch (error) {
-          message.error("Erro ao excluir projeto");
+          if (error.isNetworkError) {
+            message.error("Connection error while deleting project");
+          } else {
+            message.error(error.detail || error.message);
+          }
+        } finally {
+          setDeleteLoading((prev) => ({ ...prev, [projectName]: false }));
         }
       },
     });
-  };
-
-  const progress_percent = {
-    "Construction of distance matrix.": 14.0,
-    "Tree Construction with parsimony method.": 24.8,
-    "Tree Construction with distance matrix.": 40.0,
-    "Construction of Subtrees.": 80.5,
-    "Frequent subtree mining.": 95.2,
-    "Completed successfully!": 100,
-
-    // "STEP: Construction of distance matrix.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with parsimony method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with IQ-TREE method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with FastTree method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with RAxML-NG method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with MrBayes method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Construction of distance matrix.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with parsimony method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Construction of distance matrix.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with parsimony method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with IQ-TREE method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with FastTree method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with RAxML-NG method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with MrBayes method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Construction of distance matrix.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Tree Construction with parsimony method.": 0,
-    // "STEP: saving the tree image.": 0,
-    // "STEP: Construction of Subtrees.": 0,
-    // "STEP: Frequent subtree mining.": 0,
-    // "STEP: Completed successfully!": 0,
   };
 
   const columns = [
@@ -161,17 +140,21 @@ const ProjectsTableView = ({
       title: "Project Name",
       dataIndex: "name",
       key: "name",
-      width: 400,
+      width: 290,
+      ellipsis: { showTitle: false },
       sorter: (a, b) => a.name.localeCompare(b.name),
+      sortOrder: columnSorter.columnKey === "name" ? columnSorter.order : null,
       render: (text, record) => (
-        <a onClick={() => onProjectSelect(record.name)}>{text}</a>
+        <Tooltip title={text}>
+          <a onClick={() => onProjectSelect(record.name)}>{abreviarNome(text, 30)}</a>
+        </Tooltip>
       ),
     },
     {
       title: "Status",
       dataIndex: "status",
       key: "status",
-      width: 180,
+      width: 120,
       filters: [
         { text: "All", value: "all" },
         ...Object.entries(statusMap).map(([key, value]) => ({
@@ -181,6 +164,7 @@ const ProjectsTableView = ({
       ],
       onFilter: (value, record) =>
         value === "all" ? true : record.status === value,
+      filteredValue: columnFilters.status || null,
       render: (status) => {
         const statusInfo = statusMap[status] || {
           color: "default",
@@ -197,114 +181,139 @@ const ProjectsTableView = ({
     {
       title: "Progress",
       key: "progress",
+      width: 140,
       render: (record) => {
-        const currentProgress = progressData[record.name] || 0;
+        // D22 — o percentual era 0 em 21 de 21 projetos, e o ramo final dizia
+        // "Loading" para projetos que não estavam carregando nada. Percentual
+        // desconhecido é `null`, e o que se mostra no lugar é a contagem de
+        // árvores, que é um número que existe de verdade.
+        const pct = progressData[record.name] ?? record.details?.progress ?? null;
+        const arvores = record.details?.trees_built ?? 0;
 
         if (record.status === "running") {
-          return <Progress percent={currentProgress} status="active" />;
-        } else if (record.status === "completed") {
+          return pct === null ? (
+            <Progress percent={100} status="active" showInfo={false} />
+          ) : (
+            <Progress percent={pct} status="active" />
+          );
+        }
+        if (record.status === "completed") {
           return <Progress percent={100} status="success" />;
-        } else if (record.status === "failed") {
+        }
+        if (record.status === "failed") {
           return <Progress percent={100} status="exception" />;
-        } else {
+        }
+        if (record.status === "interrupted") {
           return (
-            <Text type="secondary">
-              Loading <LoadingOutlined />
+            <Text type="warning">
+              {arvores > 0 ? `${arvores} tree(s) before stopping` : "stopped before producing a tree"}
             </Text>
           );
         }
+        return <Text type="secondary">—</Text>;
       },
     },
     {
       title: "Last Modified",
       dataIndex: "last_modified",
       key: "last_modified",
+      width: 150,
       sorter: (a, b) => new Date(a.last_modified) - new Date(b.last_modified),
-      render: (date) => new Date(date).toLocaleString("pt-BR"),
+      sortOrder: columnSorter.columnKey === "last_modified" ? columnSorter.order : null,
+      render: (date) => formatarDataHora(date),
     },
     {
       title: "Duration",
       dataIndex: "duration",
       key: "duration",
-      width: 150,
-      sorter: (a, b) => (a.duration || 0) - (b.duration || 0),
-      render: (totalSeconds) => {
+      width: 120,
+      sorter: (a, b) => (a.duration ?? -1) - (b.duration ?? -1),
+      sortOrder: columnSorter.columnKey === "duration" ? columnSorter.order : null,
+      render: (totalSeconds, record) => {
+        // Duração desconhecida traz o motivo junto: o traço mudo não distinguia
+        // "log sem carimbo de tempo" de "nunca executado" (D22).
         if (totalSeconds === null || totalSeconds === undefined) {
-          return "—";
+          return (
+            <Tooltip title={record.duration_note || "duration undetermined"}>
+              <Text type="secondary">—</Text>
+            </Tooltip>
+          );
         }
-
-        const hours = Math.floor(totalSeconds / 3600);
-        const minutes = Math.floor((totalSeconds % 3600) / 60);
-        const seconds = totalSeconds % 60;
-
-        const format = (num) => String(num).padStart(2, "0");
-
-        return `${format(hours)}:${format(minutes)}:${format(seconds)}`;
+        const rotulo = formatarDuracao(totalSeconds);
+        // `log` significa reconstruída por leitura; `manifesto`, declarada pelo
+        // pipeline. Quem for publicar um tempo precisa saber a diferença.
+        return record.duration_source === "manifesto" ? (
+          <Tooltip title={`Declared by the manifest (run ${record.run_id?.slice(0, 12) || "?"})`}>
+            <Text>{rotulo}</Text>
+          </Tooltip>
+        ) : (
+          <Tooltip title="Reconstructed from the log, not declared by the pipeline">
+            <Text type="secondary">{rotulo}</Text>
+          </Tooltip>
+        );
       },
     },
     {
       title: "Input",
       key: "input",
-      ellipsis: {
-        showTitle: false,
-      },
+      width: 130,
+      ellipsis: { showTitle: false },
       render: (_, record) => {
         const text = record.details?.input_file || "...";
-        const truncated =
-          text.length > 10 ? `${text.slice(0, 10)}...` : text;
         return (
           <Tooltip title={text}>
-            <div className="prompt-cell">
+            <span>
               <FileOutlined style={{ marginRight: 8 }} />
-              {truncated}
-            </div>
+              {text}
+            </span>
           </Tooltip>
         );
-      }
+      },
     },
     {
       title: "Current Stage",
       key: "step",
+      width: 150,
+      ellipsis: { showTitle: false },
       render: (_, record) => {
         const text = record.details?.current_step || "...";
-        const truncated =
-          text.length > 25 ? `${text.slice(0, 25)}...` : text;
         return (
           <Tooltip title={text}>
-            <div className="prompt-cell">
+            <span>
               <FileOutlined style={{ marginRight: 8 }} />
-              {truncated}
-            </div>
+              {text}
+            </span>
           </Tooltip>
         );
-      }
+      },
     },
     {
       title: "Actions",
       key: "actions",
+      width: 190,
       render: (record) => (
         <Space>
-          <Button
-            type="primary"
-            ghost
-            onClick={() => onProjectSelect(record.name)}
-          >
-            Details
-          </Button>
-
-          {/* <Button 
-            type="default" 
-            icon={<PlayCircleOutlined />}
-            loading={rerunLoading[record.name]}
-            onClick={() => handleRerunProject(record.name)}
-            disabled={record.status === 'running'}
-          >
-            Re-run
-          </Button> */}
+          {record.status === "completed" && (
+            <Button
+              type="primary"
+              onClick={() =>
+                navigate(`/analysis?project=${encodeURIComponent(record.name)}`)
+              }
+            >
+              Open results
+            </Button>
+          )}
 
           <Dropdown
             overlay={
               <Menu>
+                <Menu.Item
+                  key="details"
+                  icon={<FileOutlined />}
+                  onClick={() => onProjectSelect(record.name)}
+                >
+                  Details
+                </Menu.Item>
                 <Menu.Item
                   key="rerun"
                   icon={<PlayCircleOutlined />}
@@ -316,11 +325,25 @@ const ProjectsTableView = ({
                   Re-run Project
                 </Menu.Item>
                 <Menu.Item
+                  key="provenance"
+                  icon={<AuditOutlined />}
+                  onClick={() =>
+                    navigate(
+                      `/provenance?project=${encodeURIComponent(record.name)}`,
+                    )
+                  }
+                >
+                  Provenance
+                </Menu.Item>
+                <Menu.Divider />
+                <Menu.Item
                   key="delete"
                   icon={<DeleteOutlined />}
                   onClick={() => handleDeleteProject(record.name)}
                   danger
-                  disabled
+                  disabled={
+                    record.status === "running" || deleteLoading[record.name]
+                  }
                 >
                   Delete Project
                 </Menu.Item>
@@ -340,6 +363,12 @@ const ProjectsTableView = ({
       dataSource={projects}
       rowKey="name"
       pagination={{ pageSize: 10 }}
+      onChange={(_pagination, filters, sorter) => {
+        // Controlado pelo pai (ProjectGallery): sobrevive ao polling de 30s
+        // e à troca entre "Table view"/"Cards view", que remontam este
+        // componente e, sem isso, zeravam o filtro/ordenação escolhidos.
+        onColumnStateChange?.(filters, sorter);
+      }}
     />
   );
 };

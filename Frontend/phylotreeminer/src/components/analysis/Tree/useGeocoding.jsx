@@ -128,7 +128,7 @@ const GeographicDistribution = ({ treeData }) => {
           }
         }
       } catch (error) {
-        console.warn("Erro ao processar sequência:", sequence, error);
+        console.warn("Failed to process sequence:", sequence, error);
       }
     }
 
@@ -148,7 +148,7 @@ const GeographicDistribution = ({ treeData }) => {
   const renderMapPoints = () => {
     return Object.entries(geoData).map(([country, data]) => {
       if (!data.coordinates || !isValidCoordinates(data.coordinates)) {
-        console.warn(`Coordenadas inválidas para ${country}:`, data.coordinates);
+        console.warn(`Invalid coordinates for ${country}:`, data.coordinates);
         return null;
       }
 
@@ -176,7 +176,7 @@ const GeographicDistribution = ({ treeData }) => {
           fontSize: '12px',
           zIndex: 1000
         }}>
-          Carregando coordenadas...
+          Loading coordinates...
         </div>
       )}
       
@@ -195,6 +195,13 @@ const getCoordinatesForCountryWithFallback = async (country) => {
   }
 
   try {
+    // Fora do escopo de F-8/services/http.js de propósito: este endpoint é o
+    // Nominatim (OpenStreetMap), terceiro — não o nosso backend. `httpGet`
+    // anexaria `X-User-ID` a uma chamada de terceiro, vazando identificador
+    // interno para fora (o oposto do que a governança pede). Também é onde
+    // F-9 já aponta o problema de fundo: geocoding deveria sair do cliente
+    // e ir para o backend, com cache e rate-limit — não apenas trocar de
+    // wrapper de fetch.
     const response = await fetch(
       `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(country)}&limit=1`
     );
@@ -206,7 +213,7 @@ const getCoordinatesForCountryWithFallback = async (country) => {
     
     return null;
   } catch (error) {
-    console.warn(`Erro ao geocodificar ${country}:`, error);
+    console.warn(`Failed to geocode ${country}:`, error);
     return null;
   }
 };
@@ -229,7 +236,7 @@ const useCountryCoordinates = () => {
       setCoordinatesCache(prev => ({ ...prev, [country]: validCoords }));
       return validCoords;
     } catch (error) {
-      console.error('Erro ao obter coordenadas:', error);
+      console.error('Failed to get coordinates:', error);
       return null;
     } finally {
       setLoading(false);

@@ -1,0 +1,58 @@
+# Metadados de citação do PhyloTreeMiner (Citation File Format 1.2.0).
+#
+# Pendências antes do release usado no artigo (M6.3):
+#   - `doi`: o DOI Zenodo ainda não existe. Ele é emitido pela conta do autor
+#     no primeiro release arquivado e deve ser o DOI da VERSÃO específica usada
+#     no artigo, não o DOI "concept"/latest. Acrescente aqui: `doi: 10.5281/zenodo.NNNNNNN`.
+#   - `version` e `date-released`: preencher com a tag do release (nenhuma tag
+#     existe hoje neste repositório; o submódulo BioComp_UFF tem `v1.0.0`).
+#   - `orcid` de cada autor: não conferido, não inventado — acrescentar.
+#   - `repository-code` aponta para o remoto `origin` deste clone
+#     (`git remote -v`), que em 2026-09-23 não é acessível anonimamente. O
+#     repositório público citado nos artigos é
+#     https://github.com/UFFeScience/phylotreeminer — decidir qual dos dois
+#     recebe o release antes de publicar.
+cff-version: 1.2.0
+message: >-
+  If you use this software, please cite it using the metadata from this file.
+type: software
+title: PhyloTreeMiner
+abstract: >-
+  Tool for mining maximal frequent patterns (FPMax) of subtrees across
+  phylogenetic trees inferred by different alignment and inference pipelines
+  from the same sequence data, with sequence metadata annotation and graph
+  (Neo4j) queries. The bioinformatics workflow lives in the BioComp_UFF
+  submodule.
+authors:
+  - given-names: João Vitor
+    family-names: Moraes
+    affiliation: Instituto de Computação, Universidade Federal Fluminense (UFF)
+  - given-names: Layse Gomes
+    family-names: Castro
+    affiliation: Instituto de Computação, Universidade Federal Fluminense (UFF)
+  - given-names: Isabel
+    family-names: Rosseti
+    affiliation: Instituto de Computação, Universidade Federal Fluminense (UFF)
+  - given-names: Daniel
+    name-particle: de
+    family-names: Oliveira
+    affiliation: Instituto de Computação, Universidade Federal Fluminense (UFF)
+version: unreleased
+license: MIT
+repository-code: https://github.com/JohKemPo/PhyloTreeMiner
+keywords:
+  - phylogenetics
+  - frequent pattern mining
+  - FPMax
+  - maximal frequent itemsets
+  - methodological robustness
+  - Neo4j
+references:
+  - type: software
+    title: BioComp_UFF
+    abstract: Bioinformatics workflow of PhyloTreeMiner (git submodule).
+    authors:
+      - given-names: João Vitor
+        family-names: Moraes
+    repository-code: https://github.com/JohKemPo/BioComp_UFF
+    license: MIT

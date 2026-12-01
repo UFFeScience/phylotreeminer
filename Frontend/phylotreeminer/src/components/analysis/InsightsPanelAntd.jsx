@@ -75,11 +75,6 @@ const InsightsPanelAntd = ({ selectedNode, insights, isLoading }) => {
 
       <Divider />
       
-      {/* <Title strong>Análise BLAST</Title>
-      <Button icon={<SearchOutlined />} block>
-        Executar BLASTn (Lógica a ser implementada)
-      </Button>
-      */}
     </Card>
   );
 };

@@ -1,10 +1,14 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Layout, Spin, Alert, Table, Card, Button, Space, Tag } from "antd";
 import { ExportOutlined } from "@ant-design/icons";
 import GeographicDistribution from "./GeographicDistribution";
 import TemporalInsights from "./TemporalInsights";
 import OWIDAnalysisDashboard from "./OWIDAnalysisDashboard";
 import TableExporter from "../../../utils/TableExporter";
+import { httpGet } from "../../../services/http";
+import { estiloDeTag } from "../../../themes";
+import { ESTILO_DE_ANCORA } from "../secoesDaAnalise";
 
 const { Content } = Layout;
 
@@ -14,64 +18,26 @@ const PhylogeneticInsights = ({
   loading: parentLoading,
   error: parentError,
 }) => {
-  const [insightsData, setInsightsData] = useState(null);
-  const [isInsightsLoading, setIsInsightsLoading] = useState(false);
-  const [insightsError, setInsightsError] = useState(null);
-  const [sequences, setSequences] = useState([]);
-  const [isSequencesLoading, setIsSequencesLoading] = useState(false);
+  const {
+    data: insightsData,
+    isFetching: isInsightsLoading,
+    error: insightsErrorObj,
+  } = useQuery({
+    queryKey: ["tree-insights", projectName],
+    queryFn: () => httpGet(`/api/tree/${projectName}/insights`),
+    enabled: Boolean(projectName),
+  });
+  const insightsError = insightsErrorObj?.message || null;
 
-  useEffect(() => {
-    const fetchInsights = async () => {
-      if (!projectName) return;
-
-      setIsInsightsLoading(true);
-      setInsightsError(null);
-
-      try {
-        const response = await fetch(
-          `http://localhost:8000/api/tree/${projectName}/insights`,
-        );
-        if (!response.ok)
-          throw new Error("Falha ao buscar insights do projeto.");
-
-        const data = await response.json();
-        setInsightsData(data);
-      } catch (err) {
-        console.error("Erro ao carregar insights:", err);
-        setInsightsError(err.message);
-      } finally {
-        setIsInsightsLoading(false);
-      }
-    };
-
-    fetchInsights();
-  }, [projectName]);
-
-  useEffect(() => {
-    const fetchSequences = async () => {
-      if (!projectName) return;
-
-      setIsSequencesLoading(true);
-
-      try {
-        const idsResponse = await fetch(
-          `http://localhost:8000/api/tree/${projectName}/search-nodes`,
-        );
-        if (!idsResponse.ok)
-          throw new Error("Falha ao buscar IDs das sequências.");
-
-        const nodeIds = await idsResponse.json();
-
-        setSequences(nodeIds);
-      } catch (err) {
-        console.error("Erro na orquestração de sequências:", err);
-      } finally {
-        setIsSequencesLoading(false);
-      }
-    };
-
-    fetchSequences();
-  }, [projectName]);
+  const { data: sequencesData, isFetching: isSequencesLoading } = useQuery({
+    queryKey: ["tree-search-nodes", projectName],
+    queryFn: () => httpGet(`/api/tree/${projectName}/search-nodes`),
+    enabled: Boolean(projectName),
+  });
+  // `sequencesData || []` criaria um array novo a cada render enquanto a
+  // busca não resolve, invalidando a memoização de quem depende de
+  // `sequences` abaixo — por isso a referência estável vem de `useMemo`.
+  const sequences = useMemo(() => sequencesData || [], [sequencesData]);
 
   const metrics = insightsData?.metrics || {
     totalNodes: 0,
@@ -80,7 +46,6 @@ const PhylogeneticInsights = ({
     timeSpan: "N/A",
   };
 
-  // Processamento de dados de cruzamento com OWID
   const timelineData = useMemo(() => {
     const baseTimeline = insightsData?.timelineData || [];
     if (!owidMetadata || Object.keys(owidMetadata).length === 0)
@@ -213,6 +178,27 @@ const PhylogeneticInsights = ({
           );
         },
       },
+      {
+        title: "PubMed Link",
+        key: "pubmedLink",
+        align: "center",
+        width: "250px",
+        render: (_, record) => {
+          if (!record.pubmedId) return "-";
+
+          return (
+            <a
+              href={`https://pubmed.ncbi.nlm.nih.gov/${record.pubmedId}/`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Button icon={<ExportOutlined />} size="small" type="link">
+                Source article
+              </Button>
+            </a>
+          );
+        },
+      },
     ],
     [accessionFilters, dateFilters, countryFilters],
   );
@@ -255,30 +241,16 @@ const PhylogeneticInsights = ({
   return (
     <Layout style={{ padding: "24px", background: "#fff" }}>
       <Content>
-        {/* Cards de Métricas */}
-        {/* <Space size="middle" style={{ marginBottom: 24, width: "100%", flexWrap: "wrap" }}>
-          <Card size="small" style={{ flex: 1, minWidth: 150 }}>
-            <Statistic title="Total Nodes" value={metrics.totalNodes} />
-          </Card>
-          <Card size="small" style={{ flex: 1, minWidth: 150 }}>
-            <Statistic title="Unique Lineages" value={metrics.uniqueLineages} />
-          </Card>
-          <Card size="small" style={{ flex: 1, minWidth: 150 }}>
-            <Statistic title="Unique Hosts" value={metrics.uniqueHosts} />
-          </Card>
-          <Card size="small" style={{ flex: 1, minWidth: 150 }}>
-            <Statistic title="Time Span" value={metrics.timeSpan} />
-          </Card>
-        </Space> */}
 
         <Card
+          id="deep-sequencias"
           title={
             <Space>
               <span>Sequences Dataset</span>
-              <Tag color="green">{sequences.length} sequences</Tag>
+              <Tag style={estiloDeTag("robusto")}>{sequences.length} sequences</Tag>
             </Space>
           }
-          style={{ marginBottom: 24 }}
+          style={{ marginBottom: 24, ...ESTILO_DE_ANCORA }}
         >
           <TableExporter
             columns={columns}
@@ -293,19 +265,23 @@ const PhylogeneticInsights = ({
             }))}
             pagination={{
               showSizeChanger: true,
-              showTotal: (total) => `${total} itens`,
+              showTotal: (total) => `${total} items`,
             }}
             size="small"
             scroll={{ x: "max-content" }}
           />
         </Card>
 
-        <GeographicDistribution
-          sequences={sequences}
-          countryData={countryData}
-        />
+        <div id="deep-mapa" style={ESTILO_DE_ANCORA}>
+          <GeographicDistribution
+            sequences={sequences}
+            countryData={countryData}
+          />
+        </div>
 
-        <TemporalInsights sequences={sequences} timelineData={timelineData} />
+        <div id="deep-tempo" style={ESTILO_DE_ANCORA}>
+          <TemporalInsights sequences={sequences} timelineData={timelineData} />
+        </div>
 
         {owidMetadata && Object.keys(owidMetadata).length > 0 && (
           <OWIDAnalysisDashboard analysisData={owidMetadata} />

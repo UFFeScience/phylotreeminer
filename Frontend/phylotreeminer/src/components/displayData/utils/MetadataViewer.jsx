@@ -71,7 +71,7 @@ const MetadataViewer = ({ data }) => {
 
   if (!datasetName) {
     return (
-      <Empty description="Nenhum metadado disponível para visualização." />
+      <Empty description="No metadata available to display." />
     );
   }
 
@@ -174,12 +174,6 @@ const MetadataViewer = ({ data }) => {
         return dateA.localeCompare(dateB);
       },
     },
-    // {
-    //   title: "Hash do Terminal",
-    //   dataIndex: "terminal_hash",
-    //   key: "terminal_hash",
-    //   ellipsis: true,
-    // },
     {
       title: "NCBI Link",
       key: "link",

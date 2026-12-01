@@ -144,7 +144,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
       const supportAnalysis = sequence.support_analysis || {};
       const avgSupport = supportAnalysis.average_support || 0;
 
-      // Aggregate by country
       if (!countryData[country]) {
         countryData[country] = {
           country,
@@ -158,7 +157,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
         };
       }
 
-      // Aggregate by year
       if (!yearData[year]) {
         yearData[year] = {
           year,
@@ -176,7 +174,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
         if (dataset.data && dataset.data[0]) {
           const data = dataset.data[0];
 
-          // Cases (prevalence)
           if (
             data.number_of_new_cases_of_zika_virus__in_both_sexes_aged_all_ages
           ) {
@@ -185,7 +182,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
             countryData[country].totalCases += cases;
             yearData[year].totalCases += cases;
 
-            // Store support-epi insights
             if (cases > 0 && avgSupport > 0) {
               supportInsights.push({
                 country,
@@ -202,7 +198,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
             }
           }
 
-          // Deaths
           if (
             data.deaths_that_are_from_zika_virus__in_both_sexes_aged_all_ages
           ) {
@@ -212,7 +207,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
               data.deaths_that_are_from_zika_virus__in_both_sexes_aged_all_ages;
           }
 
-          // DALYs
           if (
             data.dalys_that_are_from_zika_virus__in_both_sexes_aged_all_ages
           ) {
@@ -222,7 +216,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
               data.dalys_that_are_from_zika_virus__in_both_sexes_aged_all_ages;
           }
 
-          // Current prevalence
           if (
             data.current_number_of_cases_of_zika_virus__in_both_sexes_aged_all_ages
           ) {
@@ -302,7 +295,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
   }, [analysisData]);
 
   const filteredAndSortedCountries = useMemo(() => {
-    // console.log(`Aggregate data: ${JSON.stringify(aggregatedData, null, 2)}`);
 
     return Object.entries(aggregatedData.supportEpiCorrelation.country_analysis)
       .filter(([_, data]) => data.total_sequences > 0)
@@ -368,28 +360,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
   const COLORS = ["#0088FE", "#00C49F", "#FFBB28", "#FF8042", "#8884D8"];
 
   const sequenceColumns = [
-    // {
-    //   title: "Sequence ID",
-    //   dataIndex: "id",
-    //   key: "id",
-    //   sorter: (a, b) => a.id.localeCompare(b.id),
-    //   fixed: "left",
-    //   width: 150,
-    // },
-    // {
-    //   title: (
-    //     <Tooltip title="Phylogenetic support value from FPMax analysis">
-    //       Support <InfoCircleOutlined />
-    //     </Tooltip>
-    //   ),
-    //   dataIndex: "support",
-    //   key: "support",
-    //   sorter: (a, b) => a.support - b.support,
-    //   render: (support, record) => (
-    //     <Tag color={record.supportColor}>{formatSupport(support)}</Tag>
-    //   ),
-    //   width: 100,
-    // },
     {
       title: "Country",
       dataIndex: "country",
@@ -771,34 +741,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
       )} */}
 
       <Row gutter={16} style={{ marginBottom: 24, marginTop: 16 }}>
-        {/* <Col xs={24} lg={12}>
-          <Card
-            title={
-              <Space>
-                Cases by Country (Top 10)
-                <Text type="secondary" style={{ fontSize: "12px" }}>
-                  Units: Number of cases
-                </Text>
-              </Space>
-            }
-          >
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={chartData.casesByCountry}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="country"
-                  angle={-45}
-                  textAnchor="end"
-                  height={80}
-                />
-                <YAxis tickFormatter={formatNumber} />
-                <RechartsTooltip formatter={(value) => formatNumber(value)} />
-                <Legend />
-                <Bar dataKey="totalCases" name="Total Cases" fill="#8884d8" />
-              </BarChart>
-            </ResponsiveContainer>
-          </Card>
-        </Col> */}
 
         {aggregatedData.supportInsights.length != 0 && (
           <Col xs={24} lg={12}>
@@ -816,7 +758,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
                     dataKey="support"
                     type="number"
                     name="Support"
-                    // domain={[0, 0.3]}
                   />
                   <ZAxis range={[100, 100]} />
                   <RechartsTooltip
@@ -891,67 +832,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
         </Col>
       </Row>
 
-      {/* <Row gutter={16} style={{ marginBottom: 24 }}>
-        <Col xs={24} lg={16}>
-          <Card
-            title="Countries with Highest Impact"
-            extra={
-              <Text type="secondary" style={{ fontSize: "12px" }}>
-                Showing {aggregatedData.countries.length} countries
-              </Text>
-            }
-          >
-            <Table
-              size="small"
-              columns={countryColumns}
-              dataSource={aggregatedData.countries.map((item, index) => ({
-                ...item,
-                key: index,
-              }))}
-              pagination={{
-                current: countryPagination.current,
-                pageSize: countryPagination.pageSize,
-                showSizeChanger: true,
-                showQuickJumper: true,
-                showTotal: (total, range) =>
-                  `${range[0]}-${range[1]} of ${total} countries`,
-                pageSizeOptions: ["5", "10", "20", "50"],
-                onShowSizeChange: (current, size) => {
-                  setCountryPagination({
-                    current: 1,
-                    pageSize: size,
-                  });
-                },
-                onChange: (page, pageSize) => {
-                  setCountryPagination({
-                    current: page,
-                    pageSize: pageSize,
-                  });
-                },
-              }}
-              scroll={{ x: 800 }}
-            />
-          </Card>
-        </Col>
-
-        <Col xs={24} lg={8}>
-          <Card title="Filtered Data Timeline">
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={chartData.filteredTimeline}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="year" />
-                <YAxis />
-                <RechartsTooltip formatter={(value) => formatNumber(value)} />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="sequences" name="Sequences" fill="#52c41a" />
-                <Bar dataKey="cases" name="Cases" fill="#8884d8" />
-              </BarChart>
-            </ResponsiveContainer>
-          </Card>
-        </Col>
-      </Row> */}
-
       <Card
         title={`Analyzed Sequences (${filteredData.length})`}
         extra={
@@ -997,45 +877,6 @@ const OWIDAnalysisDashboard = ({ analysisData }) => {
           size="middle"
         />
       </Card>
-
-      {/* <Card
-        title="Sample Collection Timeline (top 10)"
-        style={{ marginTop: 24 }}
-      >
-        <Alert
-          message="Timeline Explanation"
-          description="This timeline shows the distribution of sample collections over time. Each point represents a year with available genetic sequence data, showing the number of sequences collected and countries involved in that period."
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-        />
-        <Timeline>
-          {aggregatedData.years
-            .slice(-10)
-            .reverse()
-            .map((year) => (
-              <Timeline.Item
-                key={year.year}
-                color={
-                  year.sequenceCount > 50
-                    ? "green"
-                    : year.sequenceCount > 10
-                    ? "orange"
-                    : "red"
-                }
-              >
-                <Text strong>{year.year}</Text>
-                <br />
-                <Text type="secondary">
-                  {year.sequenceCount} sequences from {year.countryCount}{" "}
-                  countries
-                  {year.totalCases > 0 &&
-                    `, ${formatNumber(year.totalCases)} cases`}
-                </Text>
-              </Timeline.Item>
-            ))}
-        </Timeline>
-      </Card> */}
 
       <Card style={{ marginTop: 24, backgroundColor: "#f0f8ff" }}>
         <Alert

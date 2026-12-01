@@ -1,27 +1,89 @@
-version: '3.8'
-
 services:
   neo4j:
-    image:  neo4j:2026.01.3
+    image: neo4j:2026.01.3
     container_name: phylotree_neo4j
-    security_opt:
-      - apparmor:unconfined
+    restart: unless-stopped
     stop_grace_period: 10s
     ports:
-      - "7474:7474" 
-      - "7687:7687" 
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
     environment:
-      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
-      NEO4JLABS_PLUGINS: '["apoc"]'
-      NEO4J_dbms_security_procedures_unrestricted: apoc.*
-      NEO4J_apoc_export_file_enabled: true
-      NEO4J_apoc_import_file_enabled: true
-      NEO4J_apoc_import_file_use__neo4j__config: true
-      NEO4J_server_memory_heap_initial__size: 1G
-      NEO4J_server_memory_heap_max__size: 4G
-      NEO4J_server_memory_pagecache_size: 2G
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?defina NEO4J_PASSWORD no .env}
+      # Variável só para o healthcheck (abaixo). NÃO pode se chamar NEO4J_*: a
+      # imagem oficial converte todo NEO4J_* não reconhecido em config do
+      # servidor (NEO4J_PASSWORD virou a chave inválida "password" e derrubou
+      # o boot — "Unrecognized setting"). Com esse nome o container nunca tinha
+      # a senha disponível para o cypher-shell do healthcheck, que autenticava
+      # com senha vazia, falhava sempre e derrubava o usuário 'neo4j' em rate
+      # limit de autenticação — inclusive para o backend, com a senha certa.
+      HEALTHCHECK_NEO4J_PASSWORD: ${NEO4J_PASSWORD:?defina NEO4J_PASSWORD no .env}
+      # Subiu de 4G para 8G (2026-09-25): a ingestão real dos experimentos
+      # VARV121 reexecutado (grafo corrigido do defeito G1, DEC-146) estourava
+      # OutOfMemoryError mesmo em lote de 100 statements — não é acúmulo de
+      # transação, é um único bloco Cypher grande (muitas cláusulas CREATE
+      # encadeadas para um terminal com muitos genes anotados). Máquina tem
+      # 47G, mais de 25G livres — folga real, não limite arbitrário.
+      NEO4J_server_memory_heap_initial__size: 2G
+      NEO4J_server_memory_heap_max__size: 8G
+      NEO4J_server_memory_pagecache_size: 3G
+    mem_limit: 12g
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p $$HEALTHCHECK_NEO4J_PASSWORD 'RETURN 1' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
     volumes:
       - ./neo4j_data/data:/data
       - ./neo4j_data/logs:/logs
       - ./neo4j_data/plugins:/plugins
-    
+
+  backend:
+    build:
+      context: .
+      dockerfile: Backend/Dockerfile
+    container_name: phylotree_backend
+    restart: unless-stopped
+    # A imagem roda como mambauser (uid fixo da imagem base micromamba), mas
+    # os dois volumes abaixo são bind mounts do host, com o dono real de quem
+    # criou os projetos (achado 2026-09-24, DEC-131): qualquer escrita nova
+    # em out/outputs/ de um projeto pré-existente falha com "Permission
+    # denied" quando não coincide. `UID`/`GID` no `.env` (ou exportados antes
+    # do `docker compose up`) sobrescrevem o padrão 1000:1000 — ver
+    # docs/automation/12-portabilidade-e-migracao.md.
+    user: "${UID:-1000}:${GID:-1000}"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    ports:
+      # Bind em loopback: o frontend hoje fala com o backend por
+      # http://localhost:8000 fixo no código (F-2/Arq-C, fora deste lote), o
+      # que exige a porta publicada no host — não é exposição pública nova.
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    environment:
+      # Endereço interno da rede do compose — não vem do .env, que documenta
+      # NEO4J_URI para quem roda o backend fora de container (bolt://localhost:7687).
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USERNAME: ${NEO4J_USERNAME:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?defina NEO4J_PASSWORD no .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}
+      NCBI_API_KEY: ${NCBI_API_KEY:-}
+      NCBI_EMAIL: ${NCBI_EMAIL:-}
+    volumes:
+      # Saída de execução: mesmo lugar que uma execução fora de container usa
+      # (BioComp_UFF/projects), para não duplicar dado grande e para que
+      # scripts/auditoria em BioComp_UFF/ enxerguem o resultado direto.
+      - ./BioComp_UFF/projects:/app/BioComp_UFF/projects
+      - ./Backend/src/temp_ncbi:/app/Backend/src/temp_ncbi
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Frontend/Dockerfile
+    container_name: phylotree_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"

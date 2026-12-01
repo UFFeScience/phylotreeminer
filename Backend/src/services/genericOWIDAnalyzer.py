@@ -71,7 +71,6 @@ class GenericOWIDAnalyzer:
             for dataset_name in organism_tables['dataset'].unique():
                 tables_no_dataset = organism_tables[organism_tables['dataset'] == dataset_name]
                 
-                # for _, table_info in tables_no_dataset.head(3).iterrows():  # Limitar para não sobrecarregar
                 for _, table_info in tables_no_dataset.iterrows():  
                     try:
                         
@@ -89,16 +88,13 @@ class GenericOWIDAnalyzer:
         organism_lower = self.organism.lower()
         alternatives = []
         
-        # Extrair palavras-chave do nome do organismo
         words = re.findall(r'\w+', organism_lower)
         
-        # Adicionar variações
         if 'virus' in organism_lower:
             alternatives.extend(['viral_disease', 'infectious_disease', 'epidemiology'])
         if 'bacteria' in organism_lower or 'bacterial' in organism_lower:
             alternatives.extend(['bacterial_disease', 'antimicrobial_resistance'])
         
-        # Adicionar palavras individuais significativas
         for word in words:
             if len(word) > 3 and word not in ['virus', 'bacteria', 'disease']:
                 alternatives.append(word)

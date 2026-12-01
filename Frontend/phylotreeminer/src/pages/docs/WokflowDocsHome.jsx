@@ -41,7 +41,6 @@ const PhyloTreeMinerDocs = () => {
     "PhyloTreeMiner-Docs",
   ]);
 
-  // Estrutura completa da documentação
 
   const documentationStructure = {
     home: {
@@ -77,7 +76,7 @@ const PhyloTreeMinerDocs = () => {
               )}
             </div>
             <Title level={3} type="secondary">
-              Parallel Identification of Frequent Subtrees in Phylogenetic
+              Identification of Frequent Subtrees in Phylogenetic
               Analyses
             </Title>
           </div>
@@ -91,9 +90,9 @@ const PhyloTreeMinerDocs = () => {
           >
             <Paragraph style={{ fontSize: "16px", margin: 0 }}>
               <strong>An advanced computational platform</strong> for automating
-              large-scale phylogenetic analysis, providing a systematic,
-              parallel, and reproducible solution to identify robust
-              evolutionary patterns.
+              large-scale phylogenetic analysis, providing a systematic
+              and reproducible solution to identify patterns of clades shared
+              by subsets of the trees.
             </Paragraph>
           </Card>
 
@@ -189,7 +188,7 @@ const PhyloTreeMinerDocs = () => {
               {
                 title: "3. Tree Inference (The Ensemble)",
                 content:
-                  "Parallel generation of a robust set of candidate trees using multiple inference methods",
+                  "Generation of a set of candidate trees using multiple inference methods",
               },
               {
                 title: "4. Subtree Generation and Mapping",
@@ -409,7 +408,6 @@ const PhyloTreeMinerDocs = () => {
                 type="inner"
               >
                 <Steps
-                  // current={1}
                   labelPlacement="vertical"
                   items={[
                     {
@@ -551,7 +549,7 @@ const PhyloTreeMinerDocs = () => {
                         size="small"
                         dataSource={[
                           "Ignore Methods: Optionally exclude specific algorithms",
-                          "Threads: Set CPU threads for parallel processing",
+                          "Threads: Set the number of threads used inside each tool",
                           "Formats: Choose input/output formats (Nexus/Newick)",
                         ]}
                         renderItem={(item) => <List.Item>{item}</List.Item>}
@@ -592,12 +590,6 @@ const PhyloTreeMinerDocs = () => {
                 />
               </Card>
 
-              {/* <Alert
-                message="Pro Tip"
-                description="Use the 'Need Help?' button for interactive guidance through each configuration section"
-                type="info"
-                showIcon
-              /> */}
             </div>
           ),
         },
@@ -1058,7 +1050,7 @@ const PhyloTreeMinerDocs = () => {
   "project_name": "MyAnalysis",
   "output_log": "./projects/#/out",
   "tree_config": {
-    "mode": "auto",
+    "mode": "advanced",
     "construct_tree_method": "distance",
     "align_method": "mafft",
     "num_threads": 4,
@@ -1082,7 +1074,7 @@ const PhyloTreeMinerDocs = () => {
 
               <Alert
                 message="Performance Tip"
-                description="Adjust 'num_threads' according to available CPUs for parallel processing"
+                description="Adjust 'num_threads' (the number of threads used inside each tool) according to available CPUs"
                 type="info"
                 showIcon
                 style={{ marginTop: 16 }}
@@ -1191,7 +1183,7 @@ const PhyloTreeMinerDocs = () => {
 
               <Paragraph>
                 Optimize workflow execution by properly configuring resource
-                allocation and parallel processing.
+                allocation and the number of threads used inside each tool.
               </Paragraph>
 
               <Card
@@ -1201,7 +1193,7 @@ const PhyloTreeMinerDocs = () => {
                 <List
                   bordered
                   dataSource={[
-                    "num_threads: Number of CPU threads for parallel processing",
+                    "num_threads: Number of threads used inside each tool",
                     "align_method: Choice between MAFFT (faster) and ClustalW",
                     "construct_tree_method: Selection of tree construction algorithms",
                     "memory_allocation: Resource allocation in Docker",
@@ -1234,7 +1226,7 @@ const PhyloTreeMinerDocs = () => {
   "align_method": "mafft",
   "construct_tree_method": "nj",
   "tree_config": {
-    "mode": "auto"
+    "mode": "advanced"
   }
 }`}
                 </pre>
@@ -1250,7 +1242,7 @@ const PhyloTreeMinerDocs = () => {
                     <List
                       size="small"
                       dataSource={[
-                        "CPU: 8+ cores for parallel processing",
+                        "CPU: 8+ cores for the tools' internal threads",
                         "RAM: 16GB+ for large datasets",
                         "Storage: SSD for fast file I/O",
                         "Docker: 4GB+ allocated memory",
@@ -1271,7 +1263,7 @@ const PhyloTreeMinerDocs = () => {
                         "Use MAFFT for large datasets",
                         "Adjust num_threads according to CPU availability",
                         "Monitor memory usage during execution",
-                        'Use "auto" mode for automatic balancing',
+                        'Use "advanced" mode: "auto" runs only distance and parsimony',
                       ]}
                       renderItem={(item) => <List.Item>{item}</List.Item>}
                     />
@@ -1919,7 +1911,6 @@ conda activate phylotreeminer`}
       onClick: () => navigateTo("home"),
     });
 
-    // Seções principais
     Object.keys(documentationStructure).forEach((sectionKey) => {
       if (sectionKey !== "home") {
         const section = documentationStructure[sectionKey];
@@ -2049,7 +2040,6 @@ conda activate phylotreeminer`}
               height:'90vh',
               borderRadius: 8,
               overflow: "auto",
-              // maxHeight: "750px",
               boxShadow:
                 "0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.24)",
             }}

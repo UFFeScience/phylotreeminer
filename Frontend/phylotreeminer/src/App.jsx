@@ -19,6 +19,7 @@ import {
   PartitionOutlined,
   SlidersOutlined,
   DashboardOutlined,
+  AuditOutlined,
 } from "@ant-design/icons";
 import { Link, useLocation, Outlet } from "react-router-dom";
 
@@ -40,7 +41,6 @@ function App() {
 
   const menuItems = [
     { key: "/", icon: <HomeOutlined />, label: <Link to="/">Home</Link> },
-    // { key: '/Dashboards', icon: <AppstoreOutlined />, label: <Link to="/Dashboards">Dashboard</Link> },
     {
       key: "/projects",
       icon: <ContainerOutlined />,
@@ -55,6 +55,11 @@ function App() {
       key: "/analysis",
       icon: <SlidersOutlined />,
       label: <Link to="/analysis">Analysis</Link>,
+    },
+    {
+      key: "/provenance",
+      icon: <AuditOutlined />,
+      label: <Link to="/provenance">Provenance (beta)</Link>,
     },
     { type: "divider" },
     {
@@ -135,7 +140,6 @@ function App() {
             <Menu
               mode="inline"
               selectedKeys={[location.pathname]}
-              // onClick={(e) => setCurrentView(e.key)}
               items={menuItems}
               style={{ borderRight: 0, backgroundColor: colors.white }}
             />
@@ -169,7 +173,7 @@ function App() {
                   />
                   <Title
                     level={4}
-                    style={{ marginBottom: 0, color: "#8F8F8FFF" }}
+                    style={{ marginBottom: 0, color: "#595959" }}
                   >
                     {pageTitle}
                   </Title>
@@ -184,7 +188,6 @@ function App() {
                 padding: "24px",
               }}
             >
-              {/* {renderContent()} */}
               <Outlet />
               <Footer
                 style={{

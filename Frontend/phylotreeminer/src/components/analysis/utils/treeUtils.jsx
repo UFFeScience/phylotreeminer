@@ -12,7 +12,7 @@ export const universalTreeParser = (fileContent) => {
       const newickString = treeMatch[1].replace(/\[&.*?\]/g, ''); 
       return parseNewick(newickString);
     }
-    throw new Error('Arquivo Nexus válido, mas não foi encontrada uma árvore no formato "TREE ... = (...);"');
+    throw new Error('Valid Nexus file, but no tree in the format "TREE ... = (...);" was found.');
   }
   
   if (content.startsWith('(') || content.includes(';')) {
@@ -20,10 +20,10 @@ export const universalTreeParser = (fileContent) => {
   }
   
   if (content.startsWith('>')) {
-      throw new Error('Formato FASTA detectado. Por favor, carregue um arquivo de árvore (.nwk, .nexus).');
+      throw new Error('FASTA format detected. Please load a tree file (.nwk, .nexus).');
   }
 
-  throw new Error('Formato de arquivo de árvore não reconhecido.');
+  throw new Error('Tree file format not recognized.');
 };
 
 /**

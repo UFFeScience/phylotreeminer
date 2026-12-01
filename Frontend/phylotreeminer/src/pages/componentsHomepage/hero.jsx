@@ -13,8 +13,6 @@ import { useNavigate } from 'react-router-dom';
 
 import bg from '../../assets/bg3.png'
 
-
-
 const Hero = () => {
     const navigate = useNavigate();
 
@@ -22,7 +20,6 @@ const Hero = () => {
         navigate('/projects');
     };
 
-    
     return (
         <Box
             id="hero"
@@ -58,17 +55,6 @@ const Hero = () => {
                         }}
                     >
                         Simplifying Complex Phylogenetic Analysis
-                        {/* <Typography
-                            component="span"
-                            variant="h1"
-                            sx={{
-                                fontSize: 'clamp(3.5rem, 10vw, 4rem)',
-                                color: (theme) =>
-                                    theme.palette.mode === 'light' ? 'primary.main' : 'primary.light',
-                            }}
-                        >
-                            Filogenética
-                        </Typography> */}
                     </Typography>
                     <Typography variant="body1" textAlign="center" color="text.secondary">
                         A e-science tool designed to orchestrate, execute, and visualize end-to-end phylogenetic analysis workflows.

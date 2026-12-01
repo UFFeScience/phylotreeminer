@@ -1,11 +1,10 @@
 import React from "react";
-import { Table, Progress, Typography, Tooltip, Space } from "antd"; // Adicionado Tooltip e Space
-import { InfoCircleOutlined } from "@ant-design/icons"; // Adicionado ícone de informação
+import { Table, Progress, Typography, Tooltip, Space } from "antd";
+import { InfoCircleOutlined } from "@ant-design/icons";
 
 const { Text } = Typography;
 
 const MultiQCStats = ({ sequences }) => {
-  // Helper para renderizar o cabeçalho com Tooltip
   const ColumnTitle = ({ title, tooltip }) => (
     <Space size={4}>
       <Text>{title}</Text>
@@ -48,8 +47,8 @@ const MultiQCStats = ({ sequences }) => {
     {
       title: (
         <ColumnTitle 
-          title="% mRNA / % rRNA" 
-          tooltip="Indica a eficiência da captura de transcritos. Em RNA-Seq, geralmente queremos um alto % de mRNA e baixo rRNA (que é ruído)." 
+          title="GC (%)"
+          tooltip="G + C as a percentage of the alignment length (gap columns count in the denominator)."
         />
       ),
       key: "gc",
@@ -68,8 +67,8 @@ const MultiQCStats = ({ sequences }) => {
     {
       title: (
         <ColumnTitle 
-          title="% Aligned" 
-          tooltip="Mostra a porcentagem de leituras que mapearam com sucesso no genoma de referência. Valores baixos podem indicar contaminação ou má qualidade do sequenciamento." 
+          title="Non-gap (%)"
+          tooltip="Percentage of alignment columns in which this sequence has a residue instead of a gap."
         />
       ),
       key: "aligned",
@@ -88,8 +87,8 @@ const MultiQCStats = ({ sequences }) => {
     {
       title: (
         <ColumnTitle 
-          title="Insert Size" 
-          tooltip="Representa o comprimento médio do fragmento de DNA entre os adaptadores. É crucial para bibliotecas paired-end." 
+          title="Gaps (%)"
+          tooltip="Percentage of alignment columns in which this sequence has a gap (-)."
         />
       ),
       key: "gaps",
@@ -108,22 +107,14 @@ const MultiQCStats = ({ sequences }) => {
     {
       title: (
         <ColumnTitle 
-          title="% Dups" 
-          tooltip="Mede a taxa de duplicatas de PCR. Níveis muito altos sugerem baixa diversidade na biblioteca inicial." 
+          title="Length (bp)"
+          tooltip="Length of this sequence in the alignment, gaps included."
         />
       ),
       key: "len",
       width: 100,
       render: (_, record) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Simulação de Dups baseada em Gaps para visualização */}
-            {/* <Progress 
-                percent={Math.random() * 30} 
-                size="small" 
-                strokeColor="#EBCB8B" 
-                showInfo={false}
-                style={{ width: 50 }}
-            /> */}
             <Text type="secondary">{record.sequence.length} bp</Text>
         </div>
       ),

@@ -1,6 +1,8 @@
 # PhyloTreeMiner
 
-[Official CLI workflow documentation](https://github.com/JohKemPo/BioComp_UFF/tree/main/README.md)
+[![CI](https://github.com/UFFeScience/phylotreeminer/actions/workflows/ci.yml/badge.svg)](https://github.com/UFFeScience/phylotreeminer/actions/workflows/ci.yml)
+
+[Official CLI workflow documentation](https://github.com/JohKemPo/PhyloTreeMiner-CLI/blob/main/README.md)
 
 [Official interactive demo](http://phylotreeminer.ic.uff.br/) 
 
@@ -11,6 +13,26 @@
 ```bash
 git clone --recursive https://github.com/UFFeScience/phylotreeminer.git
 ```
+
+# Quick start with Docker (recommended)
+
+```bash
+cp .env.example .env     # then set NEO4J_PASSWORD — compose refuses to start without it
+docker compose build
+docker compose up -d
+docker compose ps        # neo4j, backend and frontend should be "healthy"
+```
+
+The frontend is published on `http://127.0.0.1:8080` and the API on
+`http://127.0.0.1:8000` (change `FRONTEND_PORT` / `BACKEND_PORT` in `.env` if
+those ports are taken). The first build installs the whole bioinformatics
+environment and took about 6 minutes in the verified run.
+
+How to cite: [`CITATION.cff`](CITATION.cff).
+
+# Local setup without Docker (`start.sh` + conda)
+
+The section below describes the local path without Docker.
  
 
 # Initial Dependencies
@@ -27,7 +49,7 @@ These are the tools that your **Ubuntu** system must have **before** you run `./
 
   * **`git`**: To clone the repository and get project files.
   * **`curl`**: The script uses `curl` to download the Miniconda installer (if it doesn't find `conda`).
-  * **`nodejs` and `npm`**: The script uses `npm` to install frontend dependencies. It checks if `npm` exists but does not install it.
+  * **`nodejs`**: Node 22 or newer. Frontend dependencies are installed with **pnpm**, which ships with Node through `corepack` — the script enables it for you if it is missing. It checks that Node is present but does not install it.
 
 ###  Installation Command (Ubuntu)
 
@@ -36,6 +58,7 @@ To install all these prerequisites at once:
 ```bash
 sudo apt update
 sudo apt install git curl nodejs npm -y
+corepack enable        # makes pnpm available
 ```
 
 -----
@@ -54,7 +77,7 @@ If you run the script with the `--setup` flag, it will handle **all** of the fol
 
   * **Python Libraries (pip):**
 
-      * The script installs all libraries listed in the `requirements.txt` file. Based on your log, this includes:
+      * The script installs all libraries listed in the `requirements.txt` file, including:
           * `fastapi`, `uvicorn` (for backend)
           * `pandas`, `numpy` (for data analysis)
           * `biopython`, `dendropy`, `mlxtend` (for bioinformatics)
@@ -65,14 +88,18 @@ If you run the script with the `--setup` flag, it will handle **all** of the fol
       * The script installs a suite of heavy-duty phylogeny tools using `bioconda`:
           * `clustalo`
           * `mafft`
-          * `iq-tree`
+          * `iqtree`
           * `fasttree`
           * `raxml-ng`
           * `mrbayes`
+          * `muscle`
 
-  * **Frontend Libraries (npm):**
+      * They come from `environment.yml`, which is the single list of tools and pins the channels **for this environment only** — the setup no longer edits your global `~/.condarc`.
+      * The environment is created by `scripts/setup_env.sh` and verified by `scripts/check_dependencies.sh`.
 
-      * The script runs `npm install` in the `Frontend/phylotreeminer` directory, installing packages like `react` and `vite` (listed in `package.json`).
+  * **Frontend Libraries (pnpm):**
+
+      * The script runs `pnpm install --frozen-lockfile` in the `Frontend/phylotreeminer` directory, installing packages like `react` and `vite` (listed in `package.json`, pinned by `pnpm-lock.yaml`).
 
 # Quick Start Guide
 

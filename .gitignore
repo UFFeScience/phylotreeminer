@@ -1,10 +1,61 @@
+# `.claude/` é versionado: os contratos de agente e as skills precisam viajar
+# junto do código, senão cada máquina reinventa o processo. Fica de fora só o
+# worktree, que é uma cópia do próprio repositório dentro dele.
+.claude/worktrees/
 .vscode/*
 __pycache__/*
+
+# Achado M5/DEC-087: um `node_modules/` apareceu na raiz (cache `.vite/` de
+# uma ferramenta rodada do diretório errado) sem estar coberto aqui — só o
+# `Frontend/phylotreeminer/.gitignore` cobria o dele. Removido; isto evita
+# recorrência em qualquer nível do repo.
+node_modules/
 
 projects/
 Utils/
 *.log
 *.pyc
 
+# D27/DEC-109 — PDF de Li et al. 2007 (PNAS) sem licença de redistribuição
+# clara (Crossref não registra licença aberta, ao contrário de Zadra et al.
+# 2024, que é CC BY 4.0). Removido do índice em 2026-09-23; mantido local
+# como referência de trabalho, nunca redistribuído pelo repositório.
+Artigos-Referencia/li-et-al-2007-on-the-origin-of-smallpox-correlating-variola-phylogenics-with-historical-smallpox-records.pdf
+
 neo4j_data/*
 .env
+
+# Cache de download do NCBI (Backend/src/app.py, NCBI_WORK_DIR) — saída de
+# execução, não insumo. Havia um .gb de ~1.1MB já rastreado (Backend/src/temp_ncbi/
+# temp_unknown_species.gb); isto só impede recorrência — remover o já
+# rastreado exige `git rm --cached` explícito, fora deste lote.
+Backend/src/temp_ncbi/*
+
+# Artefatos de compilação LaTeX (docs/paper/**) — gerados pelo pdflatex/bibtex
+# a cada compilação local; o fonte (.tex/.bib) é o que se versiona.
+*.aux
+*.bbl
+*.blg
+*.lof
+*.lot
+*.out
+*.toc
+*.synctex.gz
+
+# TCC: só a documentação escrita (.md) é versionada. O template/exemplo
+# (Overleaf, .tex, .bib, .sty, .pdf) e os .zip de template ficam fora.
+docs/tcc/*
+!docs/tcc/*.md
+docs/tcc/exemplo-overleaf/
+docs/paper/tcc-exemplo/
+docs/literatura/Template_artigo_TCC_*.zip
+docs/**/*.zip
+
+# Material suplementar de terceiros (PDF de editora): não se redistribui.
+# O que se versiona é a tabela derivada em docs/science/dados_curadoria/,
+# com a citação por célula — acesso, país e data são fatos sobre registros
+# públicos; o PDF do artigo é obra protegida.
+docs/literatura/baseline_suplementar/*
+!docs/literatura/baseline_suplementar/README.md
+!docs/literatura/baseline_suplementar/*.nex
+RawSyncData/*

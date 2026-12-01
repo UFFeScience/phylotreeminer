@@ -8,9 +8,13 @@ import {
   Tag,
   Empty,
   Progress,
+  Tooltip,
 } from "antd";
 import { LoadingOutlined, FileOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
+import { formatarDataHora } from "../../utils/formatarData";
+import { abreviarNome } from "../../utils/abreviarNome";
+import { formatarDuracao } from "../../constants/executionStatus";
 
 const { Text } = Typography;
 
@@ -47,19 +51,8 @@ const ProjectsCardsView = ({ projects, statusMap, onProjectSelect }) => {
     "Completed successfully!": 100,
   };
 
-  const convert_time = (totalSeconds) => {
-    if (totalSeconds === null || totalSeconds === undefined) {
-      return "—";
-    }
-
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-
-    const format = (num) => String(num).padStart(2, "0");
-
-    return `${format(hours)}:${format(minutes)}:${format(seconds)}`;
-  };
+  // Mesma conta das outras telas (arredondamento ao segundo mais próximo).
+  const convert_time = formatarDuracao;
 
   return (
     <Row gutter={[12, 12]}>
@@ -68,7 +61,11 @@ const ProjectsCardsView = ({ projects, statusMap, onProjectSelect }) => {
           <Col xs={8} sm={6} lg={6} key={job.name}>
             <Card
               hoverable
-              title={<Text ellipsis={{ tooltip: job.name }}>{job.name}</Text>}
+              title={
+                <Tooltip title={job.name}>
+                  <Text>{abreviarNome(job.name, 26)}</Text>
+                </Tooltip>
+              }
               extra={
                 <Tag
                   color={statusMap[job.status]?.color}
@@ -82,7 +79,7 @@ const ProjectsCardsView = ({ projects, statusMap, onProjectSelect }) => {
                 <Row justify="space-between">
                   <Text type="secondary">Started</Text>
                   <Text>
-                    {new Date(job.last_modified).toLocaleString("pt-BR")}
+                    {formatarDataHora(job.last_modified)}
                   </Text>
                 </Row>
                 <Row justify="space-between">
@@ -124,6 +121,18 @@ const ProjectsCardsView = ({ projects, statusMap, onProjectSelect }) => {
               >
                 See Details
               </Button>
+              {job.status === "completed" && (
+                <Button
+                  type="primary"
+                  block
+                  style={{ marginTop: 8 }}
+                  onClick={() =>
+                    navigate(`/analysis?project=${encodeURIComponent(job.name)}`)
+                  }
+                >
+                  Open results
+                </Button>
+              )}
             </Card>
           </Col>
         ))

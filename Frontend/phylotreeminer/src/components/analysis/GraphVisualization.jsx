@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Network } from "vis-network";
 import { DataSet } from "vis-data";
 import {
@@ -18,6 +18,8 @@ import {
   Popover,
   notification,
   Alert,
+  Collapse,
+  Select,
 } from "antd";
 import {
   InfoCircleOutlined,
@@ -28,27 +30,77 @@ import {
   ZoomOutOutlined,
   ReadOutlined,
   FullscreenOutlined,
+  DownloadOutlined,
 } from "@ant-design/icons";
 import QueryResultTable from "./QueryResultTable";
 import JsonViewer from "./JsonViewer";
 import PhylogeneticQueriesDocumentation from "../../pages/docs/PhylogeneticQueriesDocumentation";
+import { estiloDoNo, legendaDoGrafo } from "./graphStyle";
+import { injetarFiltroDeUid } from "./graphQuery";
+import { canvasComFundoBranco, limiteDeNos, limitarGrafo, nomeDoPngDoGrafo } from "./graphLimite";
 import { useNotification } from "../../contexts/NotificationContext";
 import { useUser } from "../../contexts/UserContext";
+import { API_URL as BACKEND_URL } from "../../config";
+import { abreviarNome } from "../../utils/abreviarNome";
+import { tooltipDeLinhas } from "./graphStyle";
+import { httpGet, httpPost } from "../../services/http";
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
+// Formas da legenda: o mesmo desenho que o vis-network faz para cada rótulo.
+const FORMAS_DA_LEGENDA = {
+  dot: { borderRadius: "50%" },
+  square: {},
+  diamond: { clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" },
+  triangle: { clipPath: "polygon(50% 0, 100% 100%, 0 100%)" },
+  hexagon: { clipPath: "polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)" },
+};
+
 const GraphVisualization = () => {
   const networkRef = useRef(null);
   const networkInstance = useRef(null);
-  const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
+  // Os DataSets vivem entre mudanças de `graphData` (M4.22): a instância do
+  // Network é criada uma única vez e passa a ser atualizada in-place.
+  const nodesDataSetRef = useRef(null);
+  const edgesDataSetRef = useRef(null);
+  // <div> ao qual a instância viva do Network está presa (Gr-01): o cartão do
+  // grafo desmonta ao trocar para tabela ou 503, e a rede ficava presa ao
+  // <div> antigo, já fora do documento — a consulta seguinte não desenhava nada.
+  const networkContainerRef = useRef(null);
+  // A física só roda até a primeira estabilização (Gr-06); ao receber dado novo
+  // ela é religada, e este indicador evita tratar o mesmo evento duas vezes.
+  const fisicaLigadaRef = useRef(false);
+  const [graphDataBruto, setGraphData] = useState({ nodes: [], edges: [] });
+  // Limite de nós desenhados (Gr-10): acima dele a tela AVISA e oferece
+  // desenhar tudo; quanto o navegador aguenta depende da máquina (regra 8).
+  const [desenharTudo, setDesenharTudo] = useState(false);
+  const limitado = useMemo(
+    () => limitarGrafo(graphDataBruto, desenharTudo ? Infinity : limiteDeNos()),
+    [graphDataBruto, desenharTudo],
+  );
+  const graphData = limitado.grafo;
+  // A consulta que o navegador de fato mandou ao Neo4j, e se a reescreveu
+  // (Gr-04): `injetarFiltroDeUid` acrescenta `uid = '<id do navegador>'`.
+  const [consultaEnviada, setConsultaEnviada] = useState(null);
+  // O handler de clique é anexado uma única vez (quando a instância é
+  // criada); lê o `graphData` mais recente por aqui em vez de fechar sobre o
+  // valor da renderização em que foi criado.
+  const graphDataRef = useRef(graphData);
+  graphDataRef.current = graphData;
   const [queryResults, setQueryResults] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState(false);
   const [customQuery, setCustomQuery] = useState("");
   const [predefinedQueries, setPredefinedQueries] = useState({});
+  // As consultas prontas filtram por `Tree.project` (parâmetro `$project`).
+  const [projetos, setProjetos] = useState([]);
+  const [projeto, setProjeto] = useState("");
   const [selectedNode, setSelectedNode] = useState(null);
   const [viewMode, setViewMode] = useState("initial");
+  // M4.23: banner de "Neo4j fora do ar" — distinto de "consulta sem resultado",
+  // preenchido a partir do corpo 503 devolvido por /api/neo4j/{graph,query}.
+  const [serviceUnavailable, setServiceUnavailable] = useState(null);
   const { userId } = useUser();
   const { addNotification } = useNotification();
 
@@ -79,20 +131,12 @@ const GraphVisualization = () => {
         color: "#333333",
       },
       borderWidth: 2,
-      shadow: true,
-      color: {
-        border: "#2B7CE9",
-        background: "#97C2FC",
-        highlight: {
-          border: "#2B7CE9",
-          background: "#D2E5FF",
-        },
-      },
+      shadow: false,
     },
     edges: {
       width: 2,
       color: { color: "#848484" },
-      shadow: true,
+      shadow: false,
       smooth: {
         type: "continuous",
       },
@@ -100,17 +144,22 @@ const GraphVisualization = () => {
         to: { enabled: true, scaleFactor: 1, type: "arrow" },
       },
       font: {
-        size: 12,
-        align: "middle",
+        size: 9,
+        color: "#4B5563",
+        // "top": o rótulo fica ao lado da aresta, não sobre ela nem sobre os
+        // nós de pontas curtas.
+        align: "top",
+        strokeWidth: 3,
+        strokeColor: "#ffffff",
       },
     },
     physics: {
       enabled: true,
       stabilization: { iterations: 100 },
       barnesHut: {
-        gravitationalConstant: -2000,
+        gravitationalConstant: -3500,
         centralGravity: 0.3,
-        springLength: 95,
+        springLength: 170,
         springConstant: 0.04,
         damping: 0.09,
       },
@@ -126,9 +175,18 @@ const GraphVisualization = () => {
     },
   };
 
-  const API_URL = "http://localhost:8000/api/neo4j";
+  const API_URL = `${BACKEND_URL}/api/neo4j`;
+  const legenda = legendaDoGrafo(graphData.nodes);
 
   const checkConnectionStatus = async () => {
+    // Fora do escopo de F-8 de propósito: este endpoint decide o estado pelo
+    // CORPO da resposta (`data.connected`), não pelo status HTTP — lê o JSON
+    // mesmo quando `!response.ok`, porque é assim que mostra o aviso "Create
+    // an Instance" no cenário em que o Neo4j está fora do ar (justamente o
+    // caso que esta tela existe para cobrir). `httpGet` lança `ApiError` em
+    // qualquer não-2xx e suprimiria esse aviso; migrar exigiria uma opção
+    // nova em `services/http.js` (ex.: não lançar em erro), não só trocar a
+    // chamada — deixado de fora deste lote.
     try {
       const response = await fetch(`${API_URL}/status`);
       const data = await response.json();
@@ -138,48 +196,49 @@ const GraphVisualization = () => {
 
       if (!data.connected) {
         addNotification({
-          message: "Neo4j Connection Required",
+          message: "Graph database not connected",
           type: "warning",
           description: (
-            <Space direction="vertical">
-              <span style={{ textAlign: "justify" }}>
-                You are currently <b>disconnected</b>. Please provide your Neo4j
-                Aura instance credentials or create a new instance to continue.
-              </span>
-
-              <Button
-                type="primary"
-                icon={<InfoCircleOutlined />}
-                href="https://neo4j.com/docs/aura/classic/auradb/getting-started/create-database/"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Create an Instance
-              </Button>
-            </Space>
+            <span style={{ textAlign: "justify" }}>
+              The Neo4j database of this portal is not reachable right now. If
+              you run the portal with Docker, check that the Neo4j container is
+              up and healthy (<code>docker compose ps</code>), then reload this
+              page.
+            </span>
           ),
         });
       }
     } catch (error) {
-      console.error("Erro ao verificar status:", error);
+      console.error("Failed to check status:", error);
       setConnectionStatus(false);
       setConnectionDetails({
         connected: false,
-        uri: "Não foi possível obter",
-        username: "Não foi possível obter",
+        uri: "Unavailable",
+        username: "Unavailable",
       });
+    }
+  };
+
+  const carregarProjetos = async (entrada) => {
+    if (!entrada) return;
+    try {
+      // D3: catálogo do que existe no banco, não filtrado por uid. Cada projeto
+      // foi carregado com um uid próprio; filtrar pelo uid do navegador
+      // esvaziava o seletor.
+      const resp = await httpPost("/api/neo4j/query", { query: entrada.query });
+      if (resp.success) setProjetos(resp.results || []);
+    } catch (error) {
+      console.error(error);
     }
   };
 
   useEffect(() => {
     const loadPredefinedQueries = async () => {
       try {
-        const response = await fetch(`${API_URL}/predefined-queries`);
-        if (!response.ok)
-          throw new Error("Falha ao buscar consultas predefinidas");
-        const data = await response.json();
+        const data = await httpGet("/api/neo4j/predefined-queries");
         if (data.success) {
           setPredefinedQueries(data.queries);
+          await carregarProjetos(data.queries.projects_in_graph);
         }
       } catch (error) {
         console.error(error);
@@ -193,29 +252,34 @@ const GraphVisualization = () => {
       if (networkInstance.current) {
         networkInstance.current.destroy();
         networkInstance.current = null;
+        networkContainerRef.current = null;
       }
     };
   }, []);
 
   useEffect(() => {
-    if (!graphData || !graphData.nodes || graphData.nodes.length === 0) {
-      if (networkInstance.current) {
-        networkInstance.current.destroy();
-        networkInstance.current = null;
-      }
-      return;
+    const container = networkRef.current;
+    const temNos = Boolean(graphData?.nodes?.length);
+
+    // Destrói a rede quando não há o que desenhar, quando o cartão do grafo
+    // saiu da tela (`container` nulo) ou quando ele foi remontado com outro
+    // <div> (Gr-01). Sem isto a instância seguia presa ao <div> antigo.
+    if (
+      networkInstance.current &&
+      (!temNos || !container || networkContainerRef.current !== container)
+    ) {
+      networkInstance.current.destroy();
+      networkInstance.current = null;
+      networkContainerRef.current = null;
+      nodesDataSetRef.current = null;
+      edgesDataSetRef.current = null;
     }
+    if (!temNos) return;
 
-    if (networkRef.current) {
-      if (networkInstance.current) {
-        networkInstance.current.destroy();
-        networkInstance.current = null;
-      }
-
-      const nodes = new DataSet(
-        graphData.nodes.map((node) => {
+    if (container) {
+      const nodesArray = graphData.nodes.map((node) => {
           let label = node.label;
-          let titleContent = `<b>${node.label}</b>`;
+          const linhasDoTooltip = [[null, node.label]];
 
           if (node.properties && node.properties.name) {
             label = node.properties.name;
@@ -229,109 +293,138 @@ const GraphVisualization = () => {
             try {
               const metadata = JSON.parse(node.properties.value);
               label = metadata.name || metadata.id || "Metadata";
-              titleContent += `<br><b>ID:</b> ${metadata.id || "N/A"}`;
-              titleContent += `<br><b>Organism:</b> ${
-                metadata.metadata?.annotations?.organism || "N/A"
-              }`;
+              linhasDoTooltip.push(["ID", metadata.id || "N/A"]);
+              linhasDoTooltip.push([
+                "Organism",
+                metadata.metadata?.annotations?.organism || "N/A",
+              ]);
             } catch (e) {
               label = "Metadata";
-              titleContent += `<br><b>Value:</b> [JSON muito grande]`;
+              linhasDoTooltip.push(["Value", "[JSON too large]"]);
             }
           }
 
           if (node.properties) {
-            const simpleProps = Object.entries(node.properties)
+            Object.entries(node.properties)
               .filter(
                 ([key, value]) =>
                   key !== "value" &&
                   typeof value === "string" &&
                   value.length < 50
               )
-              .map(([key, value]) => `<b>${key}:</b> ${value}`)
-              .join("<br>");
+              .forEach(([key, value]) => linhasDoTooltip.push([key, value]));
+          }
 
-            if (simpleProps) {
-              titleContent += `<br>${simpleProps}`;
-            }
+          // Nome completo no tooltip: o rótulo desenhado pode estar abreviado.
+          if (label && label !== node.label && label.length > 28) {
+            linhasDoTooltip.push(["Name", label]);
           }
 
           return {
             id: node.id,
-            label: label.length > 30 ? label.substring(0, 30) + "..." : label,
-            title: titleContent,
+            label: abreviarNome(label, 28),
+            title: tooltipDeLinhas(linhasDoTooltip),
             properties: node.properties,
             originalLabel: node.label,
+            ...estiloDoNo(node.label),
           };
-        })
-      );
+        });
 
-      const edges = new DataSet(
-        graphData.edges.map((edge) => ({
-          id: edge.id,
-          from: edge.from,
-          to: edge.to,
-          label: edge.label,
-          title: `<b>${edge.label}</b> relationship`,
-        }))
-      );
+      const edgesArray = graphData.edges.map((edge) => ({
+        id: edge.id,
+        from: edge.from,
+        to: edge.to,
+        label: edge.label,
+        title: tooltipDeLinhas([[null, `${edge.label} relationship`]]),
+      }));
 
-      networkInstance.current = new Network(
-        networkRef.current,
-        { nodes, edges },
-        networkOptions
-      );
+      if (!networkInstance.current) {
+        // Primeira renderização: cria os DataSets e a instância do Network.
+        const nodes = new DataSet(nodesArray);
+        const edges = new DataSet(edgesArray);
+        nodesDataSetRef.current = nodes;
+        edgesDataSetRef.current = edges;
 
-      networkInstance.current.on("click", (params) => {
-        if (params.nodes.length > 0) {
-          const nodeId = params.nodes[0];
-          const nodeData = graphData.nodes.find((n) => n.id === nodeId);
-          if (nodeData) {
-            setSelectedNode({
-              ...nodeData,
-              properties: nodeData.properties || {},
-            });
+        networkInstance.current = new Network(
+          container,
+          { nodes, edges },
+          networkOptions
+        );
+        networkContainerRef.current = container;
+        fisicaLigadaRef.current = true;
+
+        // Física desligada depois da primeira estabilização (Gr-06): com ela
+        // sempre ligada o grafo não parava de se mexer e consumia CPU.
+        networkInstance.current.on("stabilized", () => {
+          if (!fisicaLigadaRef.current || !networkInstance.current) return;
+          fisicaLigadaRef.current = false;
+          networkInstance.current.setOptions({ physics: { enabled: false } });
+          networkInstance.current.fit({ animation: false });
+        });
+
+        networkInstance.current.on("click", (params) => {
+          if (params.nodes.length > 0) {
+            const nodeId = params.nodes[0];
+            const nodeData = graphDataRef.current.nodes.find(
+              (n) => n.id === nodeId
+            );
+            if (nodeData) {
+              setSelectedNode({
+                ...nodeData,
+                properties: nodeData.properties || {},
+              });
+            }
+          } else {
+            setSelectedNode(null);
           }
-        } else {
-          setSelectedNode(null);
-        }
-      });
+        });
 
-      setTimeout(() => {
-        if (networkInstance.current) {
-          networkInstance.current.fit();
-        }
-      }, 100);
-    }
+        setTimeout(() => {
+          if (networkInstance.current) {
+            networkInstance.current.fit();
+          }
+        }, 100);
+      } else {
+        // Mudança de dado com a instância já viva: atualiza os DataSets em
+        // vez de destruir e recriar o Network — preserva a física da
+        // simulação e a posição que o usuário já tiver ajustado (M4.22).
+        const nodes = nodesDataSetRef.current;
+        const edges = edgesDataSetRef.current;
 
-    return () => {
-      if (networkInstance.current) {
-        networkInstance.current.destroy();
-        networkInstance.current = null;
+        const idsNovosNodes = new Set(nodesArray.map((n) => n.id));
+        const idsRemovidosNodes = nodes
+          .getIds()
+          .filter((id) => !idsNovosNodes.has(id));
+        if (idsRemovidosNodes.length > 0) nodes.remove(idsRemovidosNodes);
+        nodes.update(nodesArray);
+
+        const idsNovosEdges = new Set(edgesArray.map((e) => e.id));
+        const idsRemovidosEdges = edges
+          .getIds()
+          .filter((id) => !idsNovosEdges.has(id));
+        if (idsRemovidosEdges.length > 0) edges.remove(idsRemovidosEdges);
+        edges.update(edgesArray);
+
+        // Os nós novos precisam da física para se afastar; ela se desliga de
+        // novo no próximo "stabilized".
+        fisicaLigadaRef.current = true;
+        networkInstance.current.setOptions({ physics: { enabled: true } });
       }
-    };
-  }, [graphData]);
+    }
+    // `viewMode` e `serviceUnavailable` entram nas dependências porque são o que
+    // monta e desmonta o cartão do grafo (e, com ele, o <div> da rede).
+  }, [graphData, viewMode, serviceUnavailable]);
 
   const handleConnectionUpdate = async (values) => {
     setIsLoading(true);
     try {
-      const response = await fetch("http://localhost:8000/api/neo4j/connect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Falha ao conectar");
-      }
-
-      const data = await response.json();
+      const data = await httpPost("/api/neo4j/connect", values);
       notification.success({ message: data.message });
       setIsConfigModalVisible(false);
       checkConnectionStatus();
     } catch (error) {
       notification.error({
-        message: "Erro de Conexão",
+        message: "Connection error",
         description: error.message,
       });
     } finally {
@@ -340,106 +433,58 @@ const GraphVisualization = () => {
   };
 
 
-  // Função auxiliar para injetar o filtro de UID na string da query
-  const injectUidFilter = (originalQuery, uid) => {
-    if (!originalQuery || !uid) return originalQuery;
-
-    let processedQuery = originalQuery.trim();
-
-    // 1. Regex Melhorado: Captura a Variável (grupo 1) E o Label/Tipo (grupo 2)
-    // Ex: MATCH (n:Tree) -> captura var='n', label='Tree'
-    // Ex: MATCH (n)      -> captura var='n', label=undefined
-    const matchRegex = /MATCH\s*\(\s*([a-zA-Z0-9_]+)(?:\s*:\s*([a-zA-Z0-9_]+))?.*?\)/i;
-    const match = processedQuery.match(matchRegex);
-
-    if (!match) {
-      console.warn("Could not auto-inject UID: MATCH pattern not found.");
-      return processedQuery;
-    }
-
-    const variableName = match[1]; // Ex: 'n', 't', 'm'
-    const label = match[2];        // Ex: 'Tree', 'Metadata', 'Subtree'
-
-    // --- LÓGICA DE PROTEÇÃO ---
-    // Só injetamos o UID se:
-    // 1. Não tiver label (ex: MATCH (n) -> assumimos risco ou filtramos por segurança)
-    // 2. Tiver label E for um dos tipos que possuem UID (Tree ou Subtree)
-    
-    const nodesWithUid = ['Tree', 'Subtree'];
-    
-    // Se temos um label definido e ele NÃO está na lista de permitidos (ex: Metadata),
-    // NÃO injetamos o filtro para evitar query inválida (m.uid não existe).
-    if (label && !nodesWithUid.includes(label)) {
-        console.warn(`Skipping UID injection for node type: :${label} (Property .uid does not exist on this node)`);
-        // Aqui retornamos a query original. 
-        // Nota: Isso significa que a query rodará sem filtro de usuário se o backend permitir,
-        // ou retornará erro se o backend exigir isolamento.
-        return processedQuery;
-    }
-    // ---------------------------
-
-    // 2. Verifica se já existe algum filtro de uid para não duplicar
-    if (processedQuery.includes(`${variableName}.uid`)) {
-        return processedQuery;
-    }
-
-    // 3. Constrói a cláusula de filtro
-    const filterClause = `${variableName}.uid = '${uid}'`;
-
-    // 4. Injeta o WHERE (Lógica mantida igual à sua anterior)
-    const whereRegex = /(\bWHERE\b)/i;
-    
-    if (whereRegex.test(processedQuery)) {
-      // Cenario A: Já existe WHERE
-      processedQuery = processedQuery.replace(whereRegex, `WHERE ${filterClause} AND`);
-    } else {
-      // Cenario B: Não tem WHERE
-      const returnOrWithRegex = /(\bRETURN\b|\bWITH\b)/i;
-      
-      if (returnOrWithRegex.test(processedQuery)) {
-        // Insere antes do RETURN/WITH e adiciona quebra de linha para clareza
-        processedQuery = processedQuery.replace(returnOrWithRegex, `WHERE ${filterClause} \n$1`);
-      } else {
-        processedQuery = `${processedQuery} WHERE ${filterClause}`;
-      }
-    }
-
-    return processedQuery;
-  };
-
-
-  const executeQuery = async (query, isGraphQuery = false) => {
+  const executeQuery = async (query, isGraphQuery = false, parameters = null) => {
     if (!query.trim()) return;
     setIsLoading(true);
     setQueryResults(null);
     setSelectedNode(null);
-    
-    const finalQuery = injectUidFilter(query, userId);
-    if (isGraphQuery) setGraphData({ nodes: [], edges: [] });
+    setServiceUnavailable(null);
+    setDesenharTudo(false);
 
-    setViewMode(isGraphQuery ? "graph" : "table");
-
+    // D3: consulta pronta por projeto já delimita por `Tree.project = $project`;
+    // o filtro de uid por cima a esvaziava. A caixa livre mantém o filtro.
+    const porProjeto = Boolean(parameters?.project);
+    const { consulta: finalQuery, aplicado, motivo } = porProjeto
+      ? { consulta: query, aplicado: false, motivo: "delimitada-por-projeto" }
+      : injetarFiltroDeUid(query, userId);
+    setConsultaEnviada({ texto: finalQuery, aplicado, motivo, uid: userId, parametros: parameters });
+    // Não zera `graphData` aqui: fazia o efeito de render destruir a
+    // instância de Network a cada nova consulta, antes mesmo da resposta
+    // chegar — exatamente o padrão que o M4.22 elimina. Enquanto a consulta
+    // está em voo o cartão do grafo continua montado, com a rotação de espera
+    // por cima (Gr-01). O modo de exibição só muda quando a resposta chega
+    // (Gr-05): um erro não pode deixar "0 Nodes, 0 Edges" como se fosse o
+    // resultado da consulta.
     try {
       const endpoint = isGraphQuery ? "/api/neo4j/graph" : "/api/neo4j/query";
-      const response = await fetch(`http://localhost:8000${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-User-ID": userId },
-        body: JSON.stringify({ query: finalQuery }),
-      });
-      if (!response.ok) throw new Error(`Erro na API: ${response.statusText}`);
-      const data = await response.json();
+      // `httpPost` já injeta `X-User-ID` a partir do mesmo `localStorage` que
+      // `userId` espelha (ver services/http.js) — não precisa repassar aqui.
+      const data = await httpPost(
+        endpoint,
+        parameters ? { query: finalQuery, parameters } : { query: finalQuery },
+      );
       if (data.success) {
         if (isGraphQuery) {
           setGraphData(data.data || { nodes: [], edges: [] });
         } else {
           setQueryResults(data.results);
         }
+        setViewMode(isGraphQuery ? "graph" : "table");
       } else {
-        throw new Error(data.detail || "A resposta da API indicou um erro.");
+        throw new Error(data.detail || "The API response reported an error.");
       }
     } catch (error) {
+      // `ApiError.isServiceUnavailable` é `status === 503` — o banner de
+      // Neo4j indisponível (M4.23) que `erro503.test.jsx` cobre; qualquer
+      // outro erro continua indo para o Modal genérico.
+      if (error.isServiceUnavailable) {
+        // Nenhuma consulta rodou: não há "consulta enviada" a mostrar.
+        setConsultaEnviada(null);
+        setServiceUnavailable({ message: error.message });
+        return;
+      }
       Modal.error({
-        title: "Erro ao Executar Consulta",
+        title: "Query error",
         content: error.message,
       });
     } finally {
@@ -448,6 +493,29 @@ const GraphVisualization = () => {
   };
 
   const fitNetwork = () => networkInstance.current?.fit();
+  // Gr-09: PNG do que está na tela (o canvas do vis-network), sobre fundo branco.
+  const exportarPng = () => {
+    const canvas = networkInstance.current?.canvas?.frame?.canvas;
+    if (!canvas) {
+      notification.warning({ message: "There is no graph to export yet." });
+      return;
+    }
+    canvasComFundoBranco(canvas).toBlob((blob) => {
+      if (!blob) {
+        notification.error({ message: "The browser could not create the image." });
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = nomeDoPngDoGrafo(graphData.nodes.length, graphData.edges.length);
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    }, "image/png");
+  };
   const zoomIn = () =>
     networkInstance.current?.moveTo({
       scale: networkInstance.current.getScale() * 1.2,
@@ -460,20 +528,13 @@ const GraphVisualization = () => {
   return (
     <>
       <Alert
-        message="Attention!"
+        message="A quick way to explore the graph"
         description={
           <>
-            This tool provides only a <b>quick and simplified</b> way of using
-            <b> Neo4j</b>. For a more complete and detailed view of your
-            queries, please use the official console at{" "}
-            <a
-              href="https://console-preview.neo4j.io/"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Neo4j Aura Lab
-            </a>
-            .
+            This screen is a <b>simplified</b> way to query the{" "}
+            <b>Neo4j</b> database of this portal. Queries run against that
+            database only; see <b>Documentation</b> for the node and
+            relationship types you can ask for.
           </>
         }
         type="info"
@@ -505,7 +566,7 @@ const GraphVisualization = () => {
                 icon={<DatabaseOutlined />}
                 color={connectionStatus ? "success" : "error"}
               >
-                {connectionStatus ? "Connected" : "Desconnected"}
+                {connectionStatus ? "Connected" : "Disconnected"}
               </Tag>
               <Popover
                 content={
@@ -527,13 +588,20 @@ const GraphVisualization = () => {
                   style={{ marginLeft: 8 }}
                 />
               </Popover>
-              <Button
-                shape="circle"
-                icon={<SettingOutlined />}
-                size="small"
-                style={{ marginLeft: 4 }}
-                onClick={() => setIsConfigModalVisible(true)}
-              />
+              {/* O formulário de conexão troca o banco de TODOS os usuários do
+                  portal e não há perfil de administrador (DEC-004): só
+                  aparece quando o portal está desconectado, que é quando
+                  alguém precisa dele. */}
+              {!connectionStatus && (
+                <Button
+                  shape="circle"
+                  icon={<SettingOutlined />}
+                  size="small"
+                  style={{ marginLeft: 4 }}
+                  aria-label="Connection settings"
+                  onClick={() => setIsConfigModalVisible(true)}
+                />
+              )}
             </Paragraph>
 
             <Divider />
@@ -572,19 +640,53 @@ const GraphVisualization = () => {
               }}
             >
               <Space direction="vertical" style={{ width: "100%", maxHeight: "400px" }}>
-                {Object.entries(predefinedQueries).map(([key, query]) => (
+                <div>
+                  <label htmlFor="projeto-consultas-prontas">
+                    <Typography.Text strong>Project</Typography.Text>
+                  </label>
+                  <Select
+                    id="projeto-consultas-prontas"
+                    value={projeto || undefined}
+                    onChange={(valor) => setProjeto(valor || "")}
+                    placeholder="Select a project"
+                    allowClear
+                    showSearch
+                    style={{ display: "block", width: "100%", marginTop: 4 }}
+                    options={projetos.map((p) => ({
+                      value: p.project,
+                      label: `${p.project} (${p.trees} trees)`,
+                    }))}
+                  />
+                  {!projeto && (
+                    <Typography.Text type="secondary">Choose a project first</Typography.Text>
+                  )}
+                </div>
+                {Object.entries(predefinedQueries)
+                  .filter(([key]) => key !== "projects_in_graph")
+                  .map(([key, query]) => {
+                  const consultaPronta = query.query_projeto || query.query;
+                  const parametros = query.query_projeto ? { project: projeto } : null;
+                  const desabilitada = Boolean(query.query_projeto) && !projeto;
+                  return (
                   <Card
                     key={key}
                     size="small"
-                    hoverable
+                    hoverable={!desabilitada}
+                    role="button"
+                    aria-disabled={desabilitada}
                     onClick={() => {
+                      if (desabilitada) return;
                       executeQuery(
-                        query.query,
-                        query.type === "graph" ? true : false
+                        consultaPronta,
+                        query.type === "graph" ? true : false,
+                        parametros
                       );
-                      setCustomQuery(query.query);
+                      setCustomQuery(consultaPronta);
                     }}
-                    style={{ cursor: "pointer" }}
+                    style={{
+                      cursor: desabilitada ? "not-allowed" : "pointer",
+                      opacity: desabilitada ? 0.5 : 1,
+                    }}
                   >
                     <Typography.Text strong>{query.name}</Typography.Text>
                     <Typography.Paragraph
@@ -594,14 +696,88 @@ const GraphVisualization = () => {
                       {query.description}
                     </Typography.Paragraph>
                   </Card>
-                ))}
+                  );
+                })}
               </Space>
             </div>
           </Card>
         </Col>
 
         <Col xs={24} lg={16}>
-          {viewMode === "initial" && (
+          {!isLoading && serviceUnavailable && (
+            <Card style={{ height: "725px" }}>
+              <div
+                style={{
+                  height: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Alert
+                  message="Neo4j unavailable"
+                  description="The graph database could not be reached, so no query was run. This is not an empty result. Try again in a few moments."
+                  type="warning"
+                  showIcon
+                  style={{ maxWidth: "500px" }}
+                />
+              </div>
+            </Card>
+          )}
+
+          {consultaEnviada && !serviceUnavailable && viewMode !== "initial" && (
+            <Card size="small" style={{ marginBottom: 16 }} aria-label="Query sent to the database">
+              {consultaEnviada.aplicado && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  message="A filter for this browser was added to your query"
+                  description={
+                    <>
+                      The portal adds <code>uid = &apos;{consultaEnviada.uid}&apos;</code> to
+                      queries on <b>Tree</b> and <b>Subtree</b> nodes, so only records
+                      ingested from this browser match. Records loaded by another
+                      browser or by a script do not appear, and an empty result may
+                      only mean that. The query that was really sent is below.
+                    </>
+                  }
+                  style={{ marginBottom: 12 }}
+                />
+              )}
+              <Collapse
+                ghost
+                size="small"
+                defaultActiveKey={consultaEnviada.aplicado || consultaEnviada.parametros ? ["consulta"] : []}
+                items={[
+                  {
+                    key: "consulta",
+                    label: "Query sent to the database",
+                    children: (
+                      <>
+                        <pre
+                          style={{
+                            margin: 0,
+                            whiteSpace: "pre-wrap",
+                            wordBreak: "break-word",
+                            fontSize: 13,
+                          }}
+                        >
+                          {consultaEnviada.texto}
+                        </pre>
+                        {consultaEnviada.parametros && (
+                          <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+                            Parameters: <code>{JSON.stringify(consultaEnviada.parametros)}</code>
+                          </p>
+                        )}
+                      </>
+                    ),
+                  },
+                ]}
+              />
+            </Card>
+          )}
+
+          {!isLoading && !serviceUnavailable && viewMode === "initial" && (
             <Card style={{ height: "725px" }}>
               <div
                 style={{
@@ -616,7 +792,7 @@ const GraphVisualization = () => {
             </Card>
           )}
 
-          {isLoading && (
+          {isLoading && viewMode !== "graph" && (
             <Card style={{ height: "725px" }}>
               <div
                 style={{
@@ -631,7 +807,7 @@ const GraphVisualization = () => {
             </Card>
           )}
 
-          {!isLoading && viewMode === "graph" && (
+          {!serviceUnavailable && viewMode === "graph" && (
             <Card
               title="Graph Viewer"
               extra={
@@ -643,8 +819,13 @@ const GraphVisualization = () => {
                     </Text>
                   </Space>
                   <Text>
-                    {(graphData.nodes || []).length} Nodes,{" "}
-                    {(graphData.edges || []).length} Edges
+                    {limitado.truncado
+                      ? `${graphData.nodes.length} of ${limitado.totalDeNos} Nodes`
+                      : `${(graphData.nodes || []).length} Nodes`}
+                    ,{" "}
+                    {limitado.truncado
+                      ? `${graphData.edges.length} of ${limitado.totalDeArestas} Edges`
+                      : `${(graphData.edges || []).length} Edges`}
                   </Text>
                   <Button
                     icon={<ZoomInOutlined />}
@@ -660,17 +841,79 @@ const GraphVisualization = () => {
                     icon={<FullscreenOutlined />}
                     onClick={fitNetwork}
                     disabled={!graphData.nodes || graphData.nodes.length === 0}
+                    aria-label="Fit the graph in the view"
                   />
+                  <Button
+                    icon={<DownloadOutlined />}
+                    onClick={exportarPng}
+                    disabled={!graphData.nodes || graphData.nodes.length === 0}
+                  >
+                    PNG
+                  </Button>
                 </Space>
               }
-              style={{ height: "100%" }}
+              style={{ height: "auto" }}
             >
-              <div style={{ height: "410px", width: "100%" }}>
-                <div
-                  ref={networkRef}
-                  style={{ height: "100%", width: "100%" }}
+              {limitado.truncado && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginBottom: 12 }}
+                  message={`Only the first ${graphData.nodes.length} of ${limitado.totalDeNos} nodes are drawn`}
+                  description="A graph this large can make the browser slow or unresponsive, depending on your machine. Edges to nodes that were left out are not drawn either. The counts above refer to what is on screen."
+                  action={
+                    <Button size="small" onClick={() => setDesenharTudo(true)}>
+                      Draw all {limitado.totalDeNos} nodes
+                    </Button>
+                  }
                 />
-              </div>
+              )}
+              {(graphData.nodes || []).length === 0 && (
+                <Empty
+                  description={
+                    consultaEnviada?.aplicado
+                      ? "The query returned no nodes. A filter for this browser was added to it (see above): records ingested elsewhere do not match."
+                      : "The query returned no nodes."
+                  }
+                />
+              )}
+              {legenda.length > 0 && (
+                <div
+                  aria-label="Graph legend"
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "4px 16px",
+                    marginBottom: 8,
+                  }}
+                >
+                  {legenda.map((item) => (
+                    <Space key={item.rotulo} size={6}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          display: "inline-block",
+                          width: 14,
+                          height: 14,
+                          background: item.cor,
+                          ...FORMAS_DA_LEGENDA[item.forma],
+                        }}
+                      />
+                      <Text>
+                        {item.rotulo} ({item.contagem})
+                      </Text>
+                    </Space>
+                  ))}
+                </div>
+              )}
+              <Spin spinning={isLoading}>
+                <div style={{ height: "clamp(420px, 62vh, 640px)", width: "100%" }}>
+                  <div
+                    ref={networkRef}
+                    style={{ height: "100%", width: "100%" }}
+                  />
+                </div>
+              </Spin>
               {selectedNode && (
                 <Card title="Selected Node" style={{ marginTop: 16 }}>
                   <Paragraph>
@@ -694,12 +937,18 @@ const GraphVisualization = () => {
             </Card>
           )}
 
-          {!isLoading && viewMode === "table" && (
+          {!isLoading && !serviceUnavailable && viewMode === "table" && (
             <Card title="Query Results" style={{ height: "100%" }}>
               {queryResults && queryResults.length > 0 ? (
                 <QueryResultTable results={queryResults} />
               ) : (
-                <Empty description="The query returned no results." />
+                <Empty
+                  description={
+                    consultaEnviada?.aplicado
+                      ? "The query returned no results. A filter for this browser was added to it (see above): records ingested elsewhere do not match."
+                      : "The query returned no results."
+                  }
+                />
               )}
             </Card>
           )}
@@ -707,7 +956,7 @@ const GraphVisualization = () => {
       </Row>
       <Modal
         title="Cypher Queries Documentation"
-        visible={isModalVisible}
+        open={isModalVisible}
         onCancel={handleCancel}
         footer={null}
         width="90%"
@@ -735,9 +984,9 @@ const GraphVisualization = () => {
           <Form.Item
             name="uri"
             label="URI of connection"
-            rules={[{ required: true, message: "Por favor, insira o URI" }]}
+            rules={[{ required: true, message: "Please enter the URI" }]}
           >
-            <Input placeholder="neo4j+s://exemplo.databases.neo4j.io" />
+            <Input placeholder="bolt://localhost:7687" />
           </Form.Item>
           <Form.Item
             name="username"

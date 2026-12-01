@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { v4 as uuidv4 } from 'uuid';
+
+// Chave única do id de usuário no localStorage — `services/http.js` lê a
+// mesma chave para montar o header `X-User-ID` fora de componentes React.
+export const USER_ID_STORAGE_KEY = 'phylo_user_id';
 
 const UserContext = createContext();
 
@@ -7,11 +10,11 @@ export const UserProvider = ({ children }) => {
   const [userId, setUserId] = useState(null);
 
   useEffect(() => {
-    let storedId = localStorage.getItem('phylo_user_id');
-    
+    let storedId = localStorage.getItem(USER_ID_STORAGE_KEY);
+
     if (!storedId) {
-      storedId = uuidv4();
-      localStorage.setItem('phylo_user_id', storedId);
+      storedId = crypto.randomUUID();
+      localStorage.setItem(USER_ID_STORAGE_KEY, storedId);
     }
     
     setUserId(storedId);

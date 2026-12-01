@@ -15,10 +15,6 @@ const ProjectsList = ({ projects }) => {
     return (
         <div style={{
             width: '100%',
-            // display: 'flex',
-            // justifyContent: 'center',
-            // alignItems: 'center',
-            // margin: 20,
             padding: 20,
             backgroundColor:"red"
         }}>
@@ -26,12 +22,7 @@ const ProjectsList = ({ projects }) => {
                 wrap 
                 gap="small"
                 justify={'space-around'}
-                // align={'center'}
                 style={{
-                    // width: '80%',
-                    // maxHeight: '30%',
-                    // borderRadius: 6,
-                    // overflow: 'auto',
                 }}
 
             >
