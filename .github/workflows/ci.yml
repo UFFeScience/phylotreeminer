@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          # No DSV o BioComp_UFF é privado: o token padrão não o clona.
+          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
 
       - uses: actions/setup-python@v5
         with:
@@ -30,6 +32,8 @@ jobs:
 
       - name: pytest
         working-directory: Backend
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest tests -m "not slow"
 
   frontend:
@@ -41,6 +45,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: Frontend/phylotreeminer/package.json
 
       - uses: actions/setup-node@v4
         with:
