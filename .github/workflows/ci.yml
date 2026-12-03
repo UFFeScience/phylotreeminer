@@ -11,13 +11,21 @@ concurrency:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
-          # No DSV o BioComp_UFF é privado: o token padrão não o clona.
-          token: ${{ secrets.SUBMODULE_TOKEN || github.token }}
+          persist-credentials: false
+
+      # No DSV o BioComp_UFF é privado e o token padrão não o clona; no PRD o submódulo é público.
+      - name: Submódulo BioComp_UFF
+        env:
+          SUBMODULE_TOKEN: ${{ secrets.SUBMODULE_TOKEN }}
+        run: |
+          if [ -n "$SUBMODULE_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SUBMODULE_TOKEN}@github.com/".insteadOf "git@github.com:"
+          fi
+          git submodule update --init --recursive
 
       - uses: actions/setup-python@v5
         with:
@@ -43,7 +51,7 @@ jobs:
         run: xvfb-run -a python -m pytest tests -m "not slow"
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: Frontend/phylotreeminer
@@ -70,7 +78,7 @@ jobs:
   release:
     needs: [backend, frontend]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
