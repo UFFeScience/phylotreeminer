@@ -30,12 +30,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
-      # O ete3 renderiza pelo PyQt5; no runner, o modo offscreen cai em segfault.
-      - name: Tela virtual para o PyQt5
+      # O ete3 renderiza pelo PyQt5 (offscreen cai em segfault no runner); os testes de viabilidade exigem um alinhador.
+      - name: Tela virtual para o PyQt5 e alinhadores
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 \
-            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 libegl1
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 \
+            libxcb-shape0 libdbus-1-3 libegl1 mafft muscle clustalo
 
       - name: pytest
         working-directory: Backend
